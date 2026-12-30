@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="
+    default-src 'none'; img-src data:; font-src data:;
+    style-src 'unsafe-inline'; script-src 'unsafe-inline' 'unsafe-eval'
+">
+<title>ATLAS Водитель</title>
+<style>/*FONTS*/
+/*STYLE*/</style>
+</head>
+<body>
+<header class="bar">
+    <img src="/*LOGO*/" alt=""><b>ATLAS</b><span class="name">Водитель</span><span class="space"></span>
+    <button class="who" id="who" aria-haspopup="true" hidden><i></i><span></span></button>
+    <button class="ctl" id="minimize" aria-label="Свернуть"><svg viewBox="0 0 11 11"><path d="M0 5.5h11"/></svg></button>
+    <button class="ctl" id="maximize" aria-label="Развернуть">
+        <svg viewBox="0 0 11 11">
+            <rect class="one" x=".6" y=".6" width="9.8" height="9.8" rx="1.5"/>
+            <g class="two">
+                <rect x=".6" y="2.9" width="7.5" height="7.5" rx="1.4"/>
+                <path d="M2.9 2.7V2A1.4 1.4 0 0 1 4.3.6H9A1.4 1.4 0 0 1 10.4 2v4.7A1.4 1.4 0 0 1 9 8.1h-.7"/>
+            </g>
+        </svg>
+    </button>
+    <button class="ctl close" id="close" aria-label="Закрыть"><svg viewBox="0 0 11 11"><path d="M.5.5l10 10M10.5.5l-10 10"/></svg></button>
+</header>
+<main class="body">
+    <div class="map quiet" id="map"><div id="ground">/*MAP*/</div></div>
+    <div class="car" id="car" hidden>
+        <svg viewBox="-20 -20 40 40">
+            <g id="arrow">
+                <path d="M0-7.5 7 6.5Q0 2.6-7 6.5Z" stroke="#fff" stroke-width="13"/>
+                <path d="M0-7.5 7 6.5Q0 2.6-7 6.5Z" fill="#8a3fd1" stroke="#8a3fd1" stroke-width="7"/>
+            </g>
+            <g id="round"><circle r="12" fill="#fff"/><circle r="8.5" fill="#8a3fd1"/></g>
+        </svg>
+    </div>
+    <div id="view"></div>
+    <div id="over"></div>
+</main>
+<script>/*SCRIPT*/</script>
+</body>
+</html>
