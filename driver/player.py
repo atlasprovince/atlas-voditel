@@ -1,6 +1,6 @@
 # ATLAS - Приложение водителя: ход распознавания
 """
-Поток идёт по записи в её темпе и сообщает окну о каждом снимке. Если не успевает, снимки
+Поток берёт снимки у источника - игры или записи - и сообщает окну о каждом. Если не успевает, снимки
 пропускаются.
 """
 from __future__ import annotations
@@ -13,7 +13,10 @@ from enum import Enum, auto
 
 import numpy as np
 
+from driver.journal import log
+from driver.screen import GameClosed, GameHidden, Screen
 from driver.video import Video
+from locator.gamemap import GameMap
 from locator.tracker import Place, Tracker
 
 # Секунд между снимками
@@ -21,12 +24,17 @@ STEP = 0.25
 
 
 class State(Enum):
-    """Чем кончился разбор снимка. `SEARCHING` - мини-карта видна, но место не определено."""
+    """
+    Чем кончился разбор снимка. `SEARCHING` - мини-карта видна, но место не определено, `COVERED` - игра
+    свёрнута или закрыта, `CLOSED` - игры нет или запись кончилась, `NO_MAP` - карта игры не скачалась.
+    """
 
     FOUND = auto()
     SEARCHING = auto()
     HIDDEN = auto()
-    ENDED = auto()
+    COVERED = auto()
+    CLOSED = auto()
+    NO_MAP = auto()
     FAILED = auto()
 
 
@@ -42,31 +50,41 @@ class Shot:
 
 
 class Player(threading.Thread):
-    def __init__(self, video: Video, tracker: Tracker, show: Callable[[Shot], None]) -> None:
+    def __init__(self, source: Screen | Video, load: Callable[[], GameMap], show: Callable[[Shot], None]) -> None:
         super().__init__(daemon=True)
-        self._video, self._tracker, self._show = video, tracker, show
+        self._source, self._load, self._show = source, load, show
         self._stopped = threading.Event()
 
     def stop(self) -> None:
         self._stopped.set()
 
     def run(self) -> None:
-        began, second = time.perf_counter(), 0.0
+        second = 0.0
         try:
-            while True:
-                corner = self._video.corner_at(second)
-                if corner is None:
-                    self._show(Shot(second, State.ENDED, None, None, 0.0))
-                    return
-                if self._stopped.wait(max(began + second - time.perf_counter(), 0)):
-                    return
-                place = self._tracker.update(corner, second)
-                state = State.FOUND if place else State.SEARCHING if self._tracker.sees_map else State.HIDDEN
+            tracker = Tracker(self._load())
+            began = time.perf_counter()
+            while not self._stopped.wait(max(began + second - time.perf_counter(), 0)):
+                corner = place = None
+                try:
+                    corner = self._source.corner_at(second)
+                except GameHidden:
+                    state = State.COVERED
+                except GameClosed:
+                    state = State.CLOSED
+                else:
+                    if corner is None:
+                        self._show(Shot(second, State.CLOSED, None, None, 0.0))
+                        return
+                    place = tracker.update(corner, second)
+                    state = State.FOUND if place else State.SEARCHING if tracker.sees_map else State.HIDDEN
                 now = time.perf_counter() - began
                 self._show(Shot(second, state, corner, place, now - second))
                 second = max(second + STEP, now)
+        except OSError as error:
+            log.warning("Карта игры не скачалась: %s", error)
+            self._show(Shot(second, State.NO_MAP, None, None, 0.0))
         except Exception:
             self._show(Shot(second, State.FAILED, None, None, 0.0))
             raise
         finally:
-            self._video.close()
+            self._source.close()

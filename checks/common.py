@@ -16,6 +16,8 @@ from locator.roads import Roads
 
 WORK = Path(__file__).resolve().parent.parent / "work"
 MAPS = WORK / "maps"
+# Та же карта, что скачивает программа
+GAME_MAP = MAPS / "game_site.jpg"
 WORKERS = 8
 
 

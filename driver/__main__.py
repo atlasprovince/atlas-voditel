@@ -1,5 +1,5 @@
 # ATLAS - Приложение водителя: запуск
-"""`python -m driver [запись.mp4]`. Запись можно и перетащить на значок программы."""
+"""`python -m driver [запись.mp4]`. С записью программа берёт снимки из неё, а не с экрана."""
 from __future__ import annotations
 
 import ctypes
@@ -8,6 +8,7 @@ from pathlib import Path
 
 from webview.platforms.winforms import is_chromium
 
+from driver import journal
 from driver.window import TITLE, Window
 
 _NO_WEBVIEW = (
@@ -17,6 +18,7 @@ _NO_WEBVIEW = (
 
 
 def main() -> None:
+    journal.begin()
     if not is_chromium:
         ctypes.windll.user32.MessageBoxW(None, _NO_WEBVIEW, TITLE, 0x40)
         return

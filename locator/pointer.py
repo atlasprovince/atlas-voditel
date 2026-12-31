@@ -14,6 +14,10 @@ class Pointer:
     def __init__(self, roads: Roads) -> None:
         self._motion, self._keeper = Motion(), RoadKeeper(roads)
 
+    @property
+    def on_road(self) -> bool:
+        return self._keeper.edge is not None
+
     def update(self, place: Place, second: float) -> tuple[float, float]:
         x, y = self._motion.update(*to_atlas(place.x, place.y), second)
         return self._keeper.update(x, y, place.heading, second)

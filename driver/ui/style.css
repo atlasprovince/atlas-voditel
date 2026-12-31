@@ -55,7 +55,7 @@ button {
 
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Выравнивание по буквам, без полей строки */
-.btn, .menu button, .who span, .pick b, .pick span { text-box: trim-both cap alphabetic; }
+.btn, .news, .menu button, .who span, .pick b, .pick span { text-box: trim-both cap alphabetic; }
 
 /* --- Шапка --- */
 .bar {
@@ -85,6 +85,19 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .name { margin-left: -5px; font-size: 15px; font-weight: 600; }
 .space { flex: 1; }
+
+.news {
+    height: 28px;
+    padding: 0 14px;
+    border-radius: 14px;
+    background: var(--fill);
+    color: #fff;
+    font-size: 12.5px;
+    font-weight: 700;
+    line-height: 28px;
+}
+
+.news:hover { background: var(--fill-hover); }
 
 .who {
     display: flex;
@@ -333,6 +346,23 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     color: var(--muted);
 }
 
+.pick:disabled { cursor: default; opacity: .62; }
+.pick:disabled:hover { border-color: var(--border); transform: none; }
+.pick em { margin-left: auto; font-size: 13px; font-weight: 600; font-style: normal; color: var(--muted); }
+
+.login .row { display: flex; gap: 10px; justify-content: center; }
+
+.code {
+    margin-bottom: 24px;
+    padding: 14px 0;
+    border-radius: 14px;
+    background: var(--bg);
+    font-size: 34px;
+    font-weight: 700;
+    letter-spacing: .22em;
+    text-indent: .22em;
+}
+
 .spin {
     width: 44px;
     height: 44px;
@@ -387,6 +417,11 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     border-radius: 20px;
     box-shadow: var(--shadow);
 }
+
+.note { width: 460px; padding: 28px; background: var(--card); border-radius: 20px; box-shadow: var(--shadow); }
+.note h1 { font-size: 20px; font-weight: 700; }
+.note p { font-size: 14px; color: var(--soft); margin: 10px 0 20px; }
+.note .row { display: flex; gap: 10px; justify-content: flex-end; }
 
 .corner {
     width: 252px;

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
-from checks.common import MAPS, verdict
+from checks.common import GAME_MAP, verdict
 from checks.record import track
 from driver.player import Player
 from driver.video import Video
@@ -24,7 +24,7 @@ LIVE = 40
 
 def by_video(path: Path, seconds: list[float]) -> list:
     """Место на тех же секундах, что у вырезок, без ожидания."""
-    video, tracker = Video(path), Tracker(load_map(MAPS / "game_winter.jpg"))
+    video, tracker = Video(path), Tracker(load_map(GAME_MAP))
     places = [tracker.update(video.corner_at(second), second) for second in seconds]
     video.close()
     return places
@@ -32,7 +32,7 @@ def by_video(path: Path, seconds: list[float]) -> list:
 
 def live(path: Path) -> list:
     shots = []
-    player = Player(Video(path), Tracker(load_map(MAPS / "game_winter.jpg")), shots.append)
+    player = Player(Video(path), lambda: load_map(GAME_MAP), shots.append)
     player.start()
     player.join(LIVE)
     player.stop()

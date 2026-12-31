@@ -1,0 +1,49 @@
+# Метка vX.Y.Z - сборка установщика из кода этой метки и выпуск с ним
+name: Выпуск
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  PYTHONUTF8: "1"
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Библиотеки
+        run: python -m pip install -r requirements-build.txt
+      - name: Версия в коде та же, что в метке
+        shell: python
+        run: |
+          import os
+          from driver.version import VERSION
+          assert os.environ["GITHUB_REF_NAME"] == f"v{VERSION}", VERSION
+      - name: Проверки
+        run: |
+          python -m checks.motion
+          if ($LASTEXITCODE) { exit 1 }
+          python -m checks.roads
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Сборка
+        run: python build.py
+      - name: Установщик
+        run: |
+          choco install innosetup --no-progress -y
+          $version = $env:GITHUB_REF_NAME.TrimStart("v")
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DVersion=$version" installer.iss
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Выпуск
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $file = Get-ChildItem dist\ATLAS-Voditel-*.exe
+          gh release create $env:GITHUB_REF_NAME $file.FullName --verify-tag --title "ATLAS Водитель $($env:GITHUB_REF_NAME.TrimStart('v'))" --notes-file RELEASE.md
