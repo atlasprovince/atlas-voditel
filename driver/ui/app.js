@@ -20,9 +20,6 @@ const DELAY = 0.35;
 
 // --- Экраны ---
 
-// Ник водителя до появления входа
-const DRIVER_NAME = "Nick_Name";
-
 const NEXT = `
     <svg class="next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>`;
 const BUS = `
@@ -37,11 +34,11 @@ const TAXI = `
     </svg>`;
 
 const card = (inside) => `<div class="login"><div class="box">${inside}</div></div>`;
-const company = (mark, icon, name, kind) => `
-    <button class="pick" data-do="enter">
+const company = (mark, icon, name, kind, soon = false) => `
+    <button class="pick" data-do="enter" ${soon ? "disabled" : ""}>
         <i class="${mark}">${icon}</i>
         <div><b>${name}</b><span>${kind}</span></div>
-        ${NEXT}
+        ${soon ? '<em>Скоро</em>' : NEXT}
     </button>`;
 
 const STOP = '<button class="btn calm" data-do="stop">Выключить</button>';
@@ -59,25 +56,67 @@ const SCREENS = {
         <h1>Вход для водителей</h1>
         <p>Выбери, где работаешь, - откроется сайт</p>
         ${company("bus", BUS, "ЧАТП «Атлас»", "Автобусы")}
-        ${company("taxi", TAXI, "ATLAS TAXI", "Такси")}`),
-    wait: card(`
+        ${company("taxi", TAXI, "ATLAS TAXI", "Такси", true)}`),
+    connect: card(`
         <div class="spin"></div>
+        <h1>Связываюсь с сайтом</h1>
+        <p>Сейчас он откроется в браузере</p>`),
+    wait: card(`
         <h1>Подтверди вход на сайте</h1>
-        <p>Нажми на сайте «Подключить» и вернись сюда</p>
-        <button class="btn calm" data-do="leave">Назад</button>`),
+        <p>Код на сайте должен быть такой же. Сверь и нажми там «Подключить»</p>
+        <div class="code" id="code"></div>
+        <div class="row">
+            <button class="btn calm" data-do="leave">Назад</button>
+            <button class="btn main" data-do="site">Открыть сайт ещё раз</button>
+        </div>`),
+    nosite: card(`
+        <h1>Нет связи с сайтом</h1>
+        <p>Проверь интернет и попробуй ещё раз</p>
+        <div class="row">
+            <button class="btn calm" data-do="leave">Назад</button>
+            <button class="btn main" data-do="enter">Ещё раз</button>
+        </div>`),
+    closed: card(`
+        <h1>Пока закрытый тест</h1>
+        <p>Программа открыта участникам теста. Скоро откроем всем</p>
+        <button class="btn calm" data-do="back">Понятно</button>`),
+    old: card(`
+        <h1>Нужна новая версия</h1>
+        <p>Эта больше не подходит. Обновление займёт минуту</p>
+        <button class="btn main" data-do="update">Обновить</button>`),
+    updating: card(`
+        <div class="spin"></div>
+        <h1>Обновляю программу</h1>
+        <p>Скачано <span id="progress">0</span>%. Потом она откроется сама</p>`),
+    noupdate: card(`
+        <h1>Обновить не вышло</h1>
+        <p>Проверь интернет и попробуй ещё раз</p>
+        <div class="row">
+            <button class="btn calm" data-do="back">Позже</button>
+            <button class="btn main" data-do="update">Ещё раз</button>
+        </div>`),
     off: panel("muted", "Тебя нет на карте", "Включи, когда начнёшь работать. Машину на карте сайта увидят все", START),
     game: panel("wait", "Запусти игру", "Машина появится на карте сама"),
     search: panel("wait", "Ищу тебя на карте", "В помещении не получится - выйди на улицу"),
+    idle: panel("wait", "Начни рейс на сайте", "Место вижу. На карту попадёшь вместе с рейсом"),
+    net: panel("bad", "Нет связи с сайтом", "Проверь интернет. Программа подключится сама"),
     on: panel("good", "Ты на карте", "Окно можно свернуть и спокойно ехать"),
     lost: panel("wait", "Не вижу мини-карту", "Включи её в игре"),
+    covered: panel("wait", "Вернись в игру", "Она свёрнута или закрыта другим окном"),
+    nomap: panel("bad", "Нет карты игры", "Проверь интернет, выключи и включи показ ещё раз"),
     fail: panel("bad", "Что-то пошло не так", "Выключи и включи показ ещё раз"),
 };
+
+// Экраны без ника в шапке и экраны, где место машины известно
+const OUTSIDE = new Set(["login", "connect", "wait", "nosite", "closed", "old", "updating", "noupdate"]);
+const PLACED = new Set(["on", "idle", "net"]);
 
 // Поверх экрана: меню под именем и пояснение
 const OVERS = {
     menu: `
         <div class="menu">
             <button data-do="about">Что видит программа</button>
+            <button data-do="problem">Сообщить о проблеме</button>
             <button data-do="leave">Выйти</button>
         </div>`,
     about: `
@@ -93,9 +132,21 @@ const OVERS = {
                 </div>
             </div>
         </div>`,
+    problem: `
+        <div class="veil">
+            <div class="note" role="dialog" aria-modal="true">
+                <h1>Сообщить о проблеме</h1>
+                <p id="problem">Программа соберёт файл: журнал своей работы и последние снимки мини-карты. Ника,
+                    баланса и чата в нём нет. Отправь его в беседу теста и напиши, что случилось.</p>
+                <div class="row">
+                    <button class="btn calm" data-do="shut">Закрыть</button>
+                    <button class="btn main" data-do="report" id="report">Собрать файл</button>
+                </div>
+            </div>
+        </div>`,
 };
 
-let screen = "", over = "", entering = 0;
+let screen = "", over = "", fresh = "";
 // Место, вокруг которого показана карта, и приближение
 let place = { x: 480, y: 77 }, zoom = 5;
 // Снимки, между которыми идёт показ; опоздание снимков, секунд; идёт ли ход
@@ -105,9 +156,10 @@ function show(name) {
     if (name === screen) return;
     screen = name;
     $("view").innerHTML = SCREENS[name];
-    $("car").hidden = name !== "on";
-    $("map").classList.toggle("quiet", name !== "on");
-    $("who").hidden = name === "login" || name === "wait";
+    $("car").hidden = !PLACED.has(name);
+    $("map").classList.toggle("quiet", !PLACED.has(name));
+    $("who").hidden = OUTSIDE.has(name);
+    $("news").hidden = !fresh || name === "updating";
 }
 
 function open(name) {
@@ -163,7 +215,7 @@ function drive({ x, y, heading, second }, seen) {
     // Кратчайший поворот
     if (heading !== null) turn += ((heading - turn) % 360 + 540) % 360 - 180;
     const point = { x, y, turn, second };
-    const smooth = last && screen === "on" && seen && second > last.second
+    const smooth = last && PLACED.has(screen) && seen && second > last.second
         && Math.hypot(x - last.x, y - last.y) <= JUMP;
     if (!smooth) {
         points = [point];
@@ -185,12 +237,38 @@ function drive({ x, y, heading, second }, seen) {
 // --- Вызывает программа ---
 
 window.atlas = {
+    enter(nick) {
+        atlas.nick(nick);
+        show("off");
+    },
+    nick(nick) {
+        $("who").querySelector("i").textContent = nick[0] || "";
+        $("who").querySelector("span").textContent = nick;
+    },
+    show({ screen: name, code }) {
+        if (over) open("");
+        show(name);
+        if (code) $("code").textContent = code;
+    },
     update(shot) {
         if (shot.place) drive(shot.place, shot.seen);
         show(shot.screen);
         if (shot.corner && over === "about") {
             $("corner").innerHTML = `<img src="${shot.corner}" alt="Угол экрана с мини-картой">`;
         }
+    },
+    news(version) {
+        fresh = version;
+        $("news").hidden = false;
+        $("news").title = `Вышла версия ${version}`;
+    },
+    progress(share) {
+        if (screen === "updating") $("progress").textContent = Math.round(share * 100);
+    },
+    reported(name) {
+        if (over !== "problem") return;
+        $("problem").textContent = `Готово: файл «${name}» на рабочем столе. Отправь его в беседу теста и напиши, что случилось.`;
+        $("report").hidden = true;
     },
     full(yes) {
         document.body.classList.toggle("full", yes);
@@ -202,14 +280,18 @@ window.atlas = {
 
 // Что делает кнопка с `data-do`
 const ACTIONS = {
-    // Вход пока только показан: сайт не открывается
     enter() {
-        show("wait");
-        entering = setTimeout(show, 2500, "off");
+        show("connect");
+        pywebview.api.login();
+    },
+    site() {
+        pywebview.api.open_site();
     },
     leave() {
-        clearTimeout(entering);
-        pywebview.api.stop();
+        pywebview.api.leave();
+        show("login");
+    },
+    back() {
         show("login");
     },
     start() {
@@ -220,7 +302,15 @@ const ACTIONS = {
         pywebview.api.stop();
         show("off");
     },
+    update() {
+        show("updating");
+        pywebview.api.update();
+    },
+    report() {
+        pywebview.api.report();
+    },
     about() {},
+    problem() {},
     shut() {},
 };
 
@@ -233,7 +323,9 @@ document.addEventListener("click", (event) => {
     const button = event.target.closest("[data-do]");
     if (button) {
         ACTIONS[button.dataset.do]();
-        if (over || button.dataset.do === "about") open(button.dataset.do === "about" ? "about" : "");
+        const name = button.dataset.do;
+        if (name === "about" || name === "problem") open(name);
+        else if (over && name !== "report") open("");
     } else if (event.target.classList.contains("veil") || (over === "menu" && !event.target.closest("#who"))) {
         open("");
     }
@@ -254,7 +346,12 @@ $("map").addEventListener("wheel", (event) => {
 
 // --- Начало ---
 
-$("who").querySelector("i").textContent = DRIVER_NAME[0];
-$("who").querySelector("span").textContent = DRIVER_NAME;
 move();
 show("login");
+
+// Окно открывается, когда страница нарисована
+const linked = new Promise((done) => {
+    if (window.pywebview?.api?.ready) done();
+    else window.addEventListener("pywebviewready", done);
+});
+new PerformanceObserver(() => linked.then(() => pywebview.api.ready())).observe({ type: "paint", buffered: true });

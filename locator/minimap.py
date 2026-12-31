@@ -54,14 +54,19 @@ class North:
 
 # --- Угол экрана ---
 
-def cut_corner(screen: np.ndarray) -> np.ndarray:
-    """Угол с мини-картой в эталонном размере. Интерфейс игры растёт с высотой экрана."""
-    ratio = screen.shape[0] / SCREEN
-    width, height = round(WIDTH * ratio), round(HEIGHT * ratio)
-    corner = screen[screen.shape[0] - height:, :width]
-    if ratio == 1:
+def corner_box(width: int, height: int) -> tuple[int, int, int, int]:
+    """Где на экране угол с мини-картой: слева, сверху, ширина, высота. Интерфейс игры растёт с высотой экрана."""
+    ratio = height / SCREEN
+    box = min(round(WIDTH * ratio), width), round(HEIGHT * ratio)
+    return 0, height - box[1], *box
+
+
+def fit_corner(corner: np.ndarray) -> np.ndarray:
+    """Угол в эталонном размере."""
+    if corner.shape[:2] == (HEIGHT, WIDTH):
         return corner.copy()
-    return cv2.resize(corner, (WIDTH, HEIGHT), interpolation=cv2.INTER_AREA if ratio > 1 else cv2.INTER_CUBIC)
+    smooth = cv2.INTER_AREA if corner.shape[0] > HEIGHT else cv2.INTER_CUBIC
+    return cv2.resize(corner, (WIDTH, HEIGHT), interpolation=smooth)
 
 
 # --- Значок севера ---
@@ -166,7 +171,7 @@ def find_arrow(image: np.ndarray) -> float | None:
 
 # --- Что годится для поиска ---
 
-def visible_mask(image: np.ndarray, north: float) -> np.ndarray:
+def open_mask(image: np.ndarray) -> np.ndarray:
     """255 - карта, 0 - значки, стрелка игрока и тень у края."""
     mask = np.zeros(image.shape[:2], np.uint8)
     cv2.circle(mask, CENTER, 150, 255, -1)
@@ -177,9 +182,14 @@ def visible_mask(image: np.ndarray, north: float) -> np.ndarray:
     icons = cv2.morphologyEx(icons.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
     around = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (25, 25))
     mask[cv2.dilate(icons, around) > 0] = 0
+    cv2.circle(mask, CENTER, 20, 0, -1)
+    return mask
 
+
+def visible_mask(image: np.ndarray, north: float) -> np.ndarray:
+    """То же без значка N."""
+    mask = open_mask(image)
     turn = np.radians(north)
     at = (int(CENTER[0] + NORTH_RING * np.sin(turn)), int(CENTER[1] - NORTH_RING * np.cos(turn)))
     cv2.circle(mask, at, 31, 0, -1)
-    cv2.circle(mask, CENTER, 20, 0, -1)
     return mask

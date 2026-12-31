@@ -27,6 +27,9 @@ BEFORE, AFTER = 30.0, 14.0
 # Поворот на перекрёстке: сколько едет по каждой улице и насколько срезает угол, единиц
 STREET, CUT = 14.0, 4.0
 TURNS = 400
+# Проезд прямо мимо ответвления: поворот самой улицы не больше стольких градусов
+STRAIGHT = 25.0
+FORKS = 600
 
 
 def _heading(way: np.ndarray) -> float:
@@ -95,6 +98,56 @@ def turn_ride(node, a, b, speed: float, rng):
         yield gone / speed, np.array((x, y)) + drift, _heading(ahead - behind) + rng.normal(0, ARROW)
 
 
+def _line(roads: Roads, edge: int, start: int) -> np.ndarray:
+    """Дорога ломаной от узла `start`."""
+    own = np.flatnonzero(roads.edge_of == edge)
+    line = np.vstack([roads.starts[own], roads.starts[own[-1]] + roads.steps[own[-1]]])
+    return line if roads.ends[edge][0] == start else line[::-1]
+
+
+def _forks(roads: Roads) -> list[np.ndarray]:
+    """Пути через узлы, где от улицы отходит ещё хотя бы одна дорога, а сама она идёт почти прямо."""
+    one_way = {int(edge) for edge in roads.edge_of[roads.one_way]}
+    at: dict[int, list[int]] = {}
+    for edge, ends in enumerate(roads.ends):
+        for end in set(ends):
+            at.setdefault(end, []).append(edge)
+    paths = []
+    for node, edges in at.items():
+        lines = {edge: _line(roads, edge, node) for edge in edges if len(set(roads.ends[edge])) == 2}
+        for came in lines:
+            for went in lines:
+                against = (came in one_way and roads.ends[came][1] != node) or (went in one_way and roads.ends[went][0] != node)
+                if came == went or len(edges) < 3 or against:
+                    continue
+                before, after = lines[came], lines[went]
+                turn = (_heading(after[1] - after[0]) - _heading(before[0] - before[1]) + 180) % 360 - 180
+                if abs(turn) <= STRAIGHT and min(roads.road_lengths[came], roads.road_lengths[went]) >= STREET / 2:
+                    paths.append(np.vstack([before[::-1], after[1:]]))
+    return paths
+
+
+def _apart(line: np.ndarray, point: np.ndarray) -> float:
+    """Расстояние от точки до ломаной."""
+    steps = np.diff(line, axis=0)
+    share = np.clip(((point - line[:-1]) * steps).sum(1) / np.maximum((steps ** 2).sum(1), 1e-9), 0, 1)
+    return float(np.hypot(*(point - line[:-1] - steps * share[:, None]).T).min())
+
+
+def fork_ride(line: np.ndarray, speed: float, rng):
+    """Едет по ломаной правой полосой."""
+    passed = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(line, axis=0).T))])
+    drift = np.zeros(2)
+    for gone in np.arange(0, passed[-1], speed * STEP):
+        here, ahead, behind = (
+            np.array([np.interp(gone + step, passed, line[:, axis]) for axis in (0, 1)]) for step in (0, 0.5, -0.5)
+        )
+        way = (ahead - behind) / max(np.hypot(*(ahead - behind)), 1e-9)
+        drift = drift * 0.6 + rng.normal(0, NOISE * 0.8, 2)
+        seen = here + np.array((-way[1], way[0])) * LANE + drift
+        yield gone / speed, seen, _heading(way) + rng.normal(0, ARROW)
+
+
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     roads, rng = load_roads(), np.random.default_rng(7)
@@ -138,12 +191,21 @@ def main() -> int:
             turned.append(keeper.edge is not None)
         arrived.append(abs(float((shown - node) @ np.array((-b[1], b[0])))) < 0.5)
     print(f"Повороты: на дороге {np.mean(turned):.2%} снимков, на нужную улицу вышел в {np.mean(arrived):.1%}")
+    forks = _forks(roads)
+    strayed = []
+    for index in rng.choice(len(forks), FORKS):
+        keeper, motion = RoadKeeper(roads), Motion()
+        for second, seen, course in fork_ride(forks[index], float(rng.choice(SPEEDS)), rng):
+            shown = np.array(keeper.update(*motion.update(*seen, second), course, second))
+            strayed.append(_apart(forks[index], shown) > 0.7)
+    print(f"Развилки ({len(forks)} путей): мимо ответвлений - не на своей дороге {np.mean(strayed):.2%} снимков")
     print(f"По дороге: на ней {np.mean(kept):.2%} снимков, от середины 95% {np.percentile(aside, 95):.2f}")
     return verdict([
         ("машина на дороге - указатель на ней в 99,5% снимков", np.mean(kept) >= 0.995),
         ("на дороге - точно посередине", np.percentile(aside, 95) <= 0.1),
         ("на поворотах - на дороге в 97% снимков", np.mean(turned) >= 0.97),
         ("после поворота - на нужной улице в 98%", np.mean(arrived) >= 0.98),
+        ("мимо развилки - на своей дороге в 99% снимков", np.mean(strayed) <= 0.01),
         ("съехала - отпускает не дальше 6 единиц от середины", max(worst.values()) <= 6),
     ])
 

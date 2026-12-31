@@ -9,21 +9,26 @@ import base64
 import json
 import os
 import threading
+import time
 from pathlib import Path
 
 import clr
 import cv2
 import webview
 
-from driver.files import GAME_MAP, ICON, ROADS, find
+from driver import account, journal, site, update
+from driver.account import Account
+from driver.files import ICON, ROADS, find
 from driver.frame import is_seen, remove_title_bar
+from driver.gamemap import load_game_map
+from driver.journal import log
+from driver.link import Login, Sender, Spot, Status
 from driver.page import build_page
 from driver.player import Player, Shot, State
+from driver.screen import Screen
 from driver.video import Video, VideoError
-from locator.gamemap import load_map
 from locator.pointer import Pointer
 from locator.roads import Roads
-from locator.tracker import Tracker
 
 clr.AddReference("System.Windows.Forms")
 clr.AddReference("System.Drawing")
@@ -48,11 +53,20 @@ _LINE = (
 # Без собственных обращений WebView2 в сеть: обновлений и отчётов
 _QUIET = "--disable-background-networking --disable-component-update --disable-domain-reliability --no-pings"
 
+# Сколько секунд окно ждёт первой отрисовки страницы
+_WAIT = 5.0
+
 # Сколько секунд без места надпись остаётся прежней
 _PATIENCE = 1.0
 _SCREENS = {
     State.FOUND: "on", State.SEARCHING: "search", State.HIDDEN: "lost",
-    State.ENDED: "game", State.FAILED: "fail",
+    State.COVERED: "covered", State.CLOSED: "game", State.NO_MAP: "nomap", State.FAILED: "fail",
+}
+
+
+# Экран, когда место есть, - по ответу сайта
+_ANSWERS = {
+    Status.NEW: "search", Status.IDLE: "idle", Status.ON_TRIP: "on", Status.OFFLINE: "net",
 }
 
 
@@ -62,11 +76,29 @@ class _Buttons:
     def __init__(self, window: Window) -> None:
         self._window = window
 
+    def ready(self) -> None:
+        self._window.ready()
+
+    def login(self) -> None:
+        self._window.login()
+
+    def open_site(self) -> None:
+        self._window.open_site()
+
+    def leave(self) -> None:
+        self._window.leave()
+
     def start(self) -> None:
         self._window.start()
 
     def stop(self) -> None:
         self._window.stop()
+
+    def report(self) -> None:
+        self._window.report()
+
+    def update(self) -> None:
+        self._window.update()
 
     def look(self, on: bool) -> None:
         self._window.looking = bool(on)
@@ -86,13 +118,19 @@ class Window:
         self.looking = False
         self._handle = 0
         self._record = record
-        self._game = load_map(find(GAME_MAP))
         self._roads = Roads(find(ROADS))
+        self._account = None if record else account.load()
+        self._login: Login | None = None
+        self._sender: Sender | None = None
         self._player: Player | None = None
         # Номер показа: снимки прошлых показов не принимаются
         self._run = 0
         self._found = 0.0
+        self._state: State | None = None
+        self._release: update.Release | None = None
         self._lock = threading.Lock()
+        self._curtain = threading.Timer(_WAIT, self.reveal)
+        self._curtain.daemon = True
 
         self._window = webview.create_window(
             TITLE, html="", js_api=_Buttons(self), width=_SIZE[0], height=_SIZE[1],
@@ -101,7 +139,7 @@ class Window:
         self._window.events.before_show += self._prepare
         self._window.events.maximized += lambda: self._call("full", True)
         self._window.events.restored += lambda: self._call("full", False)
-        self._window.events.closing += self.stop
+        self._window.events.closing += self._leave
 
     def show(self) -> None:
         """Открывает окно и ждёт, пока его закроют."""
@@ -114,6 +152,9 @@ class Window:
 
     def _prepare(self) -> None:
         form = self._window.native
+        # Окно прозрачно, пока страница не нарисована, но не дольше `_WAIT`
+        form.Opacity = 0
+        self._curtain.start()
         strip = round(_STRIP * form.DeviceDpi / 96)
         form.Padding = Padding(0, strip, 0, 0)
         form.Paint += lambda sender, event: self._paint_line(form, event, strip)
@@ -145,6 +186,18 @@ class Window:
         event.Graphics.FillRectangle(brush, area)
         brush.Dispose()
 
+    def ready(self) -> None:
+        if self._account:
+            self._call("enter", self._account.nick)
+            threading.Thread(target=self._check, daemon=True).start()
+        threading.Thread(target=self._look_for_update, daemon=True).start()
+        self.reveal()
+
+    def reveal(self) -> None:
+        self._curtain.cancel()
+        form = self._window.native
+        form.BeginInvoke(Action(lambda: setattr(form, "Opacity", 1)))
+
     def set_state(self, state: FormWindowState) -> None:
         """Включает вид окна; второй раз тот же вид - обычный размер."""
         form = self._window.native
@@ -154,6 +207,11 @@ class Window:
 
         form.BeginInvoke(Action(change))
 
+    def _leave(self) -> None:
+        self._curtain.cancel()
+        self._cancel_login()
+        self.stop()
+
     def close(self) -> None:
         form = self._window.native
         form.BeginInvoke(Action(form.Close))
@@ -161,23 +219,111 @@ class Window:
     def _call(self, name: str, value) -> None:
         self._window.run_js(f"window.atlas && atlas.{name}({json.dumps(value, ensure_ascii=False)})")
 
+    # --- Обновление и помощь ---
+
+    def _look_for_update(self) -> None:
+        self._release = update.find()
+        if self._release:
+            log.info("Есть версия %s", self._release.version)
+            self._call("news", self._release.version)
+
+    def update(self) -> None:
+        if not self._release:
+            return
+        self.stop()
+        try:
+            update.install(self._release, lambda share: self._call("progress", round(share, 2)))
+        except OSError as error:
+            log.warning("Обновление не вышло: %s", error)
+            self._call("show", {"screen": "noupdate", "code": ""})
+            return
+        self.close()
+
+    def report(self) -> None:
+        path = journal.save_report()
+        self._call("reported", path.name)
+        journal.reveal(path)
+
+    # --- Вход ---
+
+    def login(self) -> None:
+        # С записью сайт не нужен: места из неё никуда не отправляются
+        if self._record:
+            self._call("enter", "Запись")
+            return
+        self._cancel_login()
+        self._login = Login(lambda name, code: self._call("show", {"screen": name, "code": code}), self._enter)
+        self._login.start()
+
+    def open_site(self) -> None:
+        if self._login:
+            self._login.open_page()
+
+    def _enter(self, owner: Account) -> None:
+        account.save(owner)
+        self._account = owner
+        log.info("Вход выполнен")
+        self._call("enter", owner.nick)
+
+    def _cancel_login(self) -> None:
+        if self._login:
+            self._login.stop()
+        self._login = None
+
+    def leave(self) -> None:
+        """Выйти или передумать входить."""
+        self._cancel_login()
+        self.stop()
+        self._account = None
+        if not self._record:
+            account.forget()
+
+    def _check(self) -> None:
+        """Годится ли сохранённый ключ."""
+        owner = self._account
+        try:
+            me = site.me(owner.key)
+        except site.Offline:
+            return
+        except (site.KeyRejected, site.NotListed) as error:
+            self._dismiss("login" if isinstance(error, site.KeyRejected) else "closed")
+            return
+        if me.outdated or not me.allowed:
+            self._dismiss("old" if me.outdated else "closed")
+        elif me.nick != owner.nick:
+            self._account = Account(owner.key, me.nick)
+            account.save(self._account)
+            self._call("nick", me.nick)
+
+    def _dismiss(self, name: str) -> None:
+        """Сайт больше не пускает: показ выключается. Ключ забывается, только если он отключён."""
+        log.info("Сайт не пускает: %s", name)
+        self.stop()
+        if name == "login":
+            self.leave()
+        self._call("show", {"screen": name, "code": ""})
+
     # --- Показ на карте ---
 
     def start(self) -> None:
         self.stop()
         with self._lock:
             run = self._run
-            try:
-                video = Video(self._record) if self._record else None
-            except VideoError:
-                video = None
-            if video:
-                self._found = -_PATIENCE
-                pointer = Pointer(self._roads)
-                self._player = Player(video, Tracker(self._game), lambda shot: self._show(run, pointer, shot))
-                self._player.start()
-        if not video and run == self._run:
-            self._call("update", {"screen": "game"})
+            self._found, self._state = -_PATIENCE, None
+            log.info("Показ включён")
+            pointer = Pointer(self._roads)
+            if self._account:
+                self._sender = Sender(self._account.key)
+                self._sender.start()
+            self._player = Player(self._source(), load_game_map, lambda shot: self._show(run, pointer, shot))
+            self._player.start()
+
+    def _source(self) -> Screen | Video:
+        """Игра, а для проверок - запись, переданная при запуске."""
+        try:
+            return Video(self._record) if self._record else Screen()
+        except VideoError:
+            return Screen()
 
     def stop(self) -> None:
         with self._lock:
@@ -185,10 +331,22 @@ class Window:
             if self._player:
                 self._player.stop()
             self._player = None
+            if self._sender:
+                self._sender.stop()
+            self._sender = None
 
     def _show(self, run: int, pointer: Pointer, shot: Shot) -> None:
         if run != self._run:
             return
+        sender = self._sender
+        if sender and sender.status in (Status.REJECTED, Status.NOT_LISTED):
+            self._dismiss("login" if sender.status is Status.REJECTED else "closed")
+            return
+        if shot.state is not self._state:
+            self._state = shot.state
+            log.info("%s, опоздание %.2f с", shot.state.name, shot.delay)
+        if shot.corner is not None:
+            journal.keep(shot.corner, shot.state.name)
         message: dict = {"screen": _SCREENS[shot.state], "seen": is_seen(self._handle)}
         if shot.place:
             self._found = shot.second
@@ -196,8 +354,12 @@ class Window:
             message["place"] = {
                 "x": round(x, 2), "y": round(y, 2), "heading": shot.place.heading, "second": shot.second,
             }
+            if sender:
+                sender.put(Spot(x, y, shot.place.heading, pointer.on_road, time.monotonic()))
         elif shot.corner is not None and shot.second - self._found < _PATIENCE:
             message["screen"] = "on"
+        if sender and message["screen"] == "on":
+            message["screen"] = _ANSWERS[sender.status]
         if self.looking and shot.corner is not None:
             data = cv2.imencode(".jpg", shot.corner)[1].tobytes()
             message["corner"] = "data:image/jpeg;base64," + base64.b64encode(data).decode()

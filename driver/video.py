@@ -9,7 +9,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from locator.minimap import cut_corner
+from locator.minimap import corner_box, fit_corner
 
 
 class VideoError(Exception):
@@ -35,7 +35,10 @@ class Video:
                 return None
             self._next += 1
         done, frame = self._capture.retrieve()
-        return cut_corner(frame) if done else None
+        if not done:
+            return None
+        left, top, width, height = corner_box(frame.shape[1], frame.shape[0])
+        return fit_corner(frame[top:top + height, left:left + width])
 
     def close(self) -> None:
         self._capture.release()

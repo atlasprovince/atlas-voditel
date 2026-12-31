@@ -20,7 +20,8 @@ import numpy as np
 REACH = 7.0
 # Обычный разброс места поперёк дороги
 SPREAD = 1.8
-# Поворот поперёк дороги: разброс, градусы; потолок цены; расстояние от середины с полной ценой
+# Поворот поперёк дороги: разброс, градусы; потолок цены; расстояние от середины, ближе которого он не
+# говорит о съезде
 TURN, TURN_LIMIT, HALF_WIDTH = 20.0, 3.0, 3.0
 
 # Цена версии «вне дорог»; подобрана по `checks.roads`
@@ -43,13 +44,17 @@ _OFF = -1
 
 @dataclass(frozen=True)
 class Spot:
-    """Ближайшая точка одной дороги; `along` - сколько до неё от начала дороги."""
+    """
+    Ближайшая точка одной дороги; `along` - сколько до неё от начала дороги, `slack` - часть цены за
+    поворот, которая не говорит о съезде.
+    """
 
     edge: int
     x: float
     y: float
     along: float
     cost: float
+    slack: float
 
 
 class Roads:
@@ -89,16 +94,18 @@ class Roads:
         share, point, gap = self._project(x, y)
         spots: dict[int, Spot] = {}
         for index in np.flatnonzero(gap < REACH):
-            cost = (gap[index] / SPREAD) ** 2 / 2
+            cost, slack = (gap[index] / SPREAD) ** 2 / 2, 0.0
             if heading is not None:
                 apart = abs((heading - self._angle[index] + 180) % 360 - 180)
                 if not self.one_way[index]:
                     apart = min(apart, 180 - apart)
-                cost += min((apart / TURN) ** 2 / 2, TURN_LIMIT) * min(gap[index] / HALF_WIDTH, 1)
+                turned = min((apart / TURN) ** 2 / 2, TURN_LIMIT)
+                cost += turned
+                slack = turned * (1 - min(gap[index] / HALF_WIDTH, 1))
             edge = int(self.edge_of[index])
             if edge not in spots or cost < spots[edge].cost:
                 along = self._before[index] + share[index] * self.lengths[index]
-                spots[edge] = Spot(edge, *map(float, point[index]), float(along), float(cost))
+                spots[edge] = Spot(edge, *map(float, point[index]), float(along), float(cost), float(slack))
         return list(spots.values())
 
     def between(self, a: Spot, b: Spot) -> float | None:
@@ -130,8 +137,10 @@ class RoadKeeper:
         fresh = not self._costs or not 0 <= second - self._last[2] <= MEMORY
         moved = float(np.hypot(x - self._last[0], y - self._last[1]))
         costs: dict[int, tuple[Spot | None, float]] = {}
+        nearest = min(spots, key=lambda item: item.cost - item.slack, default=None)
+        off_road = OFF_ROAD + (nearest.slack if nearest else 0.0)
         for spot in [*spots, None]:
-            own = spot.cost if spot else OFF_ROAD
+            own = spot.cost if spot else off_road
             past = 0.0
             if not fresh:
                 past = min(cost + self._change(old, spot, moved) for old, cost in self._costs.values())

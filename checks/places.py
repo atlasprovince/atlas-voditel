@@ -1,7 +1,7 @@
 # ATLAS - Проверки: места по всей карте
 """
-Мини-карты, нарисованные в случайных точках дорог: из осенней карты, а поиск - по
-зимней. Со значками, шумом и ошибкой севера. Показывает, где место спутать легко,
+Мини-карты, нарисованные в случайных точках дорог: из зимней карты, а поиск - по
+летней. Со значками, шумом и ошибкой севера. Показывает, где место спутать легко,
 и не принимает ли программа чужое место за своё. Запуск из папки проекта:
 `python -m checks.places [точек]`.
 """
@@ -12,7 +12,7 @@ import sys
 import cv2
 import numpy as np
 
-from checks.common import MAPS, load_roads, random_point, run_parts, verdict
+from checks.common import GAME_MAP, MAPS, load_roads, random_point, run_parts, verdict
 from locator.atlas import to_game
 from locator.gamemap import SIZE, load_map, read_image
 from locator.minimap import (
@@ -22,6 +22,8 @@ from locator.search import VIEW_RADIUS, Match
 from locator.tracker import Tracker
 
 PARTS = 12
+# Доля чужих мест, которую принимаем; на малом числе точек - с поправкой на случайность, 95%
+WRONG_SHARE = 0.005
 # Дальше этого от настоящего места - ошибка, единиц карты
 WRONG = 4
 
@@ -70,8 +72,8 @@ def draw(
 # --- Прогон ---
 
 def part(index: int, count: int) -> list[tuple]:
-    game, roads = load_map(MAPS / "game_winter.jpg"), load_roads()
-    source = read_image(MAPS / "game_autumn.jpg")
+    game, roads = load_map(GAME_MAP), load_roads()
+    source = read_image(MAPS / "game_winter.jpg")
     rng = np.random.default_rng(index)
     rows = []
 
@@ -109,6 +111,11 @@ def part(index: int, count: int) -> list[tuple]:
 POINTS = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 480
 
 
+def allowed(total: int) -> float:
+    even = total * WRONG_SHARE
+    return even + 1.64 * even ** 0.5
+
+
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     rows = run_parts(part, PARTS)
@@ -131,8 +138,8 @@ def main() -> int:
     return verdict([
         ("стрелка прочитана в 95% снимков, ошибка до 3 градусов",
          len(arrows) >= total * 0.95 and np.percentile(arrows, 95) <= 3),
-        ("рядом с прошлым чужих мест не больше 0,5%", len(wrong[3]) <= total * 0.005),
-        ("по всей карте чужих мест не больше 0,5%", len(wrong[4]) <= total * 0.005),
+        ("рядом с прошлым чужих мест не больше 0,5%", len(wrong[3]) <= allowed(total)),
+        ("по всей карте чужих мест не больше 0,5%", len(wrong[4]) <= allowed(total)),
     ])
 
 

@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
-from checks.common import MAPS, WORK, load_roads, run_parts, verdict
+from checks.common import GAME_MAP, WORK, load_roads, run_parts, verdict
 from locator.atlas import to_atlas
 from locator.gamemap import load_map, read_image
 from locator.minimap import find_north, visible_mask
@@ -58,7 +58,7 @@ def _turns(rows: list[tuple]) -> list[float | None]:
 
 def track() -> list[tuple]:
     """Вся запись подряд, как в работе."""
-    tracker = Tracker(load_map(MAPS / "game_winter.jpg"))
+    tracker = Tracker(load_map(GAME_MAP))
     rows = []
     for path in _frames():
         second = _second(path)
@@ -68,7 +68,7 @@ def track() -> list[tuple]:
 
 def search_part(part: int, count: int) -> list[tuple]:
     """Каждый снимок отдельно, без памяти о прошлом: независимая сверка слежения."""
-    game = load_map(MAPS / "game_winter.jpg")
+    game = load_map(GAME_MAP)
     rows = []
     for path in _frames()[part::count]:
         image = read_image(path)
@@ -81,7 +81,7 @@ def search_part(part: int, count: int) -> list[tuple]:
 
 def measure() -> tuple[list[float], list[float]]:
     """Время слежения и поиска по всей карте, когда компьютер больше ничем не занят."""
-    game = load_map(MAPS / "game_winter.jpg")
+    game = load_map(GAME_MAP)
     images = [read_image(path) for path in _frames()[160:480:16]]
     near, everywhere = [], []
     for image in images:
