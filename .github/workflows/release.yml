@@ -22,11 +22,9 @@ jobs:
       - name: Библиотеки
         run: python -m pip install -r requirements-build.txt
       - name: Версия в коде та же, что в метке
-        shell: python
         run: |
-          import os
-          from driver.version import VERSION
-          assert os.environ["GITHUB_REF_NAME"] == f"v{VERSION}", VERSION
+          $version = python -c "from driver.version import VERSION; print(VERSION)"
+          if ($env:GITHUB_REF_NAME -ne "v$version") { throw "В коде версия $version" }
       - name: Проверки
         run: |
           python -m checks.motion
