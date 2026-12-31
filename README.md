@@ -61,7 +61,7 @@
 | `locator/minimap.py` | Угол экрана, север, стрелка игрока, видимая часть мини-карты |
 | `locator/gamemap.py`, `locator/correlation.py` | Карта игры контурами, сходство картинок |
 | `locator/search.py`, `locator/tracker.py` | Поиск места и слежение от снимка к снимку |
-| `locator/atlas.py`, `locator/motion.py`, `locator/roads.py` | Перевод на карту ATLAS, ровный ход, дорога под машиной |
+| `locator/motion.py`, `locator/roads.py` | Ровный ход, дорога под машиной |
 | `locator/pointer.py` | Всё это вместе: где показать машину |
 | `driver/screen.py`, `driver/video.py` | Откуда снимки: окно игры или видеозапись |
 | `driver/player.py` | Разбор снимков |

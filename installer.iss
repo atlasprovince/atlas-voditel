@@ -15,6 +15,7 @@ DisableDirPage=yes
 DisableProgramGroupPage=yes
 DisableReadyPage=yes
 CloseApplications=force
+RestartApplications=no
 OutputDir=dist
 OutputBaseFilename=ATLAS-Voditel-{#Version}
 SetupIconFile=brand\icon.ico

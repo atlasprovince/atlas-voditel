@@ -14,7 +14,6 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 
 from checks.common import GAME_MAP, WORK, load_roads, run_parts, verdict
-from locator.atlas import to_atlas
 from locator.gamemap import load_map, read_image
 from locator.minimap import find_north, visible_mask
 from locator.search import search_all
@@ -115,9 +114,7 @@ def main() -> int:
         for a, b in zip(placed, placed[1:]) if b[0] - a[0] < 0.6
     ]
     roads = load_roads()
-    offsets = [
-        roads.distance(*to_atlas(row[1].x, row[1].y)) for row in placed if _within(row, HIGHWAY)
-    ]
+    offsets = [roads.distance(row[1].x, row[1].y) for row in placed if _within(row, HIGHWAY)]
     both = [(row[1], alone[row[0]]) for row in placed if alone.get(row[0])]
     apart = [float(np.hypot(a.x - b.x, a.y - b.y)) for a, b in both]
 
@@ -138,7 +135,7 @@ def main() -> int:
           f"наибольшее {max(searches):.2f} с")
 
     if args.save:
-        path = [(row[0], *to_atlas(row[1].x, row[1].y)) if row[1] else (row[0],) for row in rows]
+        path = [(row[0], row[1].x, row[1].y) if row[1] else (row[0],) for row in rows]
         with open(args.save, "w", encoding="utf-8") as file:
             json.dump(path, file)
 
