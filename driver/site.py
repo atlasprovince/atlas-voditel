@@ -2,9 +2,11 @@
 """Запросы к сайту автобусов: подключение программы, кто подключён, место машины."""
 from __future__ import annotations
 
+import http.client
 import json
 import os
-import urllib.error
+import threading
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 
@@ -13,7 +15,8 @@ from driver.version import VERSION, older
 # Другой адрес - для проверок
 ADDRESS = os.environ.get("ATLAS_SITE", "https://bus.atlasprovince.com")
 
-_TIMEOUT = 8
+# Секунд на ответ и попыток подряд
+_TIMEOUT, _TRIES = 4, 2
 _LIMIT = 100_000
 
 
@@ -46,6 +49,47 @@ class Me:
     outdated: bool
 
 
+class _Line(threading.local):
+    """Постоянное соединение с сайтом, у каждого потока своё."""
+
+    connection: http.client.HTTPConnection | None = None
+
+    def ask(self, method: str, path: str, data: bytes | None, headers: dict[str, str]) -> tuple[int, bytes]:
+        for attempt in range(_TRIES):
+            try:
+                if not self.connection:
+                    self.connection = _connect()
+                self.connection.request(method, path, data, headers)
+                answer = self.connection.getresponse()
+                return answer.status, answer.read(_LIMIT)
+            except (OSError, http.client.HTTPException) as error:
+                self.close()
+                if attempt == _TRIES - 1:
+                    raise Offline(str(error)) from error
+        raise Offline
+
+    def close(self) -> None:
+        if self.connection:
+            self.connection.close()
+        self.connection = None
+
+
+_line = _Line()
+
+
+def _connect() -> http.client.HTTPConnection:
+    """Соединение с сайтом, через прокси Windows, если он задан."""
+    site = urllib.parse.urlsplit(ADDRESS)
+    kind = http.client.HTTPSConnection if site.scheme == "https" else http.client.HTTPConnection
+    proxy = urllib.request.getproxies().get(site.scheme)
+    if not proxy or urllib.request.proxy_bypass(site.hostname):
+        return kind(site.hostname, site.port, timeout=_TIMEOUT)
+    through = urllib.parse.urlsplit(proxy if "://" in proxy else f"http://{proxy}")
+    connection = kind(through.hostname, through.port, timeout=_TIMEOUT)
+    connection.set_tunnel(site.hostname, site.port or (443 if site.scheme == "https" else 80))
+    return connection
+
+
 def _ask(method: str, path: str, body: dict | None = None, key: str = "") -> dict:
     headers = {"User-Agent": f"AtlasDriver/{VERSION}", "Accept": "application/json"}
     data = None
@@ -54,18 +98,17 @@ def _ask(method: str, path: str, body: dict | None = None, key: str = "") -> dic
         headers["Content-Type"] = "application/json"
     if key:
         headers["Authorization"] = f"Bearer {key}"
-    request = urllib.request.Request(ADDRESS + path, data, headers, method=method)
+    status, answer = _line.ask(method, path, data, headers)
+    if status == 401:
+        raise KeyRejected
+    if status == 403:
+        raise NotListed
+    if status != 200:
+        raise Offline(f"Ответ {status}")
     try:
-        with urllib.request.urlopen(request, timeout=_TIMEOUT) as answer:
-            return json.loads(answer.read(_LIMIT))
-    except urllib.error.HTTPError as error:
-        if error.code == 401:
-            raise KeyRejected from error
-        if error.code == 403:
-            raise NotListed from error
-        raise Offline(f"Ответ {error.code}") from error
-    except (OSError, ValueError) as error:
-        raise Offline(str(error)) from error
+        return json.loads(answer)
+    except ValueError as error:
+        raise Offline("Ответ не JSON") from error
 
 
 def new_request() -> Request:

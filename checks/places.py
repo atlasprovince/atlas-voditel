@@ -13,7 +13,6 @@ import cv2
 import numpy as np
 
 from checks.common import GAME_MAP, MAPS, load_roads, random_point, run_parts, verdict
-from locator.atlas import to_game
 from locator.gamemap import SIZE, load_map, read_image
 from locator.minimap import (
     ARROW_CENTER, CENTER, HEIGHT, NORTH_RADIUS, NORTH_RING, RADIUS, WIDTH, draw_arrow, find_arrow,
@@ -88,7 +87,7 @@ def part(index: int, count: int) -> list[tuple]:
         return tracker
 
     for _ in range(int(POINTS / count)):
-        x, y = to_game(*random_point(roads, rng))
+        x, y = random_point(roads, rng)
         north, scale = rng.uniform(0, 360), rng.uniform(1, 1.7)
         arrow = rng.uniform(0, 360)
         image = draw(source, x, y, north, scale, arrow, rng)
@@ -100,7 +99,7 @@ def part(index: int, count: int) -> list[tuple]:
         rows.append((
             x, y, scale,
             result(known(*before), image, x, y),
-            result(known(*to_game(*other), scale), image, x, y),
+            result(known(*other, scale), image, x, y),
             None if seen is None else abs((seen - arrow + 180) % 360 - 180),
         ))
     return rows
