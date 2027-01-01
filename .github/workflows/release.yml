@@ -31,6 +31,8 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           python -m checks.roads
           if ($LASTEXITCODE) { exit 1 }
+          python -m checks.trip
+          if ($LASTEXITCODE) { exit 1 }
       - name: Сборка
         run: python build.py
       - name: Установщик

@@ -14,6 +14,9 @@
     --soft: #4b4c6b;
     --muted: #656884;
     --accent: #8a3fd1;
+    --round: rgba(138, 63, 209, .2);
+    --back: #e8730c;
+    --passed: #b4b4c8;
     --hover: rgba(28, 20, 70, .07);
     --shadow: 0 2px 4px rgba(28, 20, 70, .05), 0 12px 32px rgba(28, 20, 70, .14);
     --good: #15803d;
@@ -26,6 +29,15 @@
     --map-bld: #dae0e9;
     --map-road: #ffffff;
     --map-rail: #9aa0a6;
+}
+
+/* После входа - палитра автобусов */
+[data-firm="bus"] {
+    --name: linear-gradient(110deg, #12a884, #0189ae 50%, #385493);
+    --fill: linear-gradient(110deg, #0b8577, #037fa5 50%, #385493);
+    --fill-hover: linear-gradient(110deg, #097064, #026c8d 50%, #2e467c);
+    --accent: #037fa5;
+    --round: rgba(3, 127, 165, .2);
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -55,7 +67,7 @@ button {
 
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Выравнивание по буквам, без полей строки */
-.btn, .news, .menu button, .who span, .pick b, .pick span { text-box: trim-both cap alphabetic; }
+.btn, .news, .menu button, .who b, .who span, .live span, .pick b, .pick span { text-box: trim-both cap alphabetic; }
 
 /* --- Шапка --- */
 .bar {
@@ -72,8 +84,10 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .bar button { app-region: no-drag; }
 .bar img { width: 22px; height: 22px; }
+.bar .bus, [data-firm="bus"] .bar .group { display: none; }
+[data-firm="bus"] .bar .bus { display: inline; }
 
-.bar b {
+.bar > b {
     font-weight: 800;
     font-size: 15px;
     letter-spacing: .04em;
@@ -99,13 +113,28 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .news:hover { background: var(--fill-hover); }
 
+.live {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 28px;
+    padding: 0 13px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--c) 12%, transparent);
+    color: var(--c);
+    font-size: 12.5px;
+    font-weight: 600;
+}
+
+.live i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+
 .who {
     display: flex;
     align-items: center;
     gap: 8px;
     height: 30px;
     padding: 0 12px 0 4px;
-    border-radius: 15px;
+    border-radius: 8px;
     font-size: 13px;
     font-weight: 600;
     transition: background .15s;
@@ -116,11 +145,11 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .who i {
     width: 24px;
     height: 24px;
-    border-radius: 50%;
+    border-radius: 7px;
     background: var(--fill);
     color: #fff;
     font-style: normal;
-    font-size: 11px;
+    font-size: 11.5px;
     font-weight: 700;
     display: grid;
     place-items: center;
@@ -170,6 +199,17 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 }
 
 #ground svg { width: 100%; height: 100%; display: block; }
+
+/* Путь рейса. Своим слоем: карта под ним не перерисовывается */
+#ground .way { position: absolute; inset: 0; will-change: transform; }
+.way polyline { fill: none; stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round; }
+.way .behind { stroke: var(--passed); }
+.way .ahead { stroke: var(--accent); }
+.way .back { stroke: var(--back); stroke-dasharray: 4 3; }
+.way .under { stroke: #fff; stroke-width: 4; }
+.way circle { fill: #fff; stroke: var(--accent); stroke-width: 1.1; }
+.way .done { stroke: var(--passed); }
+
 /* Размытый край карты */
 #ground::after {
     --edge:
@@ -211,7 +251,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     position: absolute;
     inset: -10px;
     border-radius: 50%;
-    background: rgba(138, 63, 209, .2);
+    background: var(--round);
 }
 
 .car svg {
@@ -222,37 +262,148 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 }
 
 #arrow { stroke-linejoin: round; }
+.car .fill { fill: var(--accent); stroke: var(--accent); }
 
-/* --- Панель состояния --- */
-.panel {
+/* --- Рейс --- */
+.glass {
     position: absolute;
-    left: 50%;
-    bottom: 26px;
-    transform: translateX(-50%);
-    width: min(620px, 100% - 40px);
-    display: flex;
-    align-items: center;
-    gap: 18px;
-    padding: 20px 22px;
     background: var(--glass);
     border: 1px solid var(--border);
     border-radius: 18px;
     box-shadow: var(--shadow);
 }
 
-.dot {
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    flex: none;
-    margin: 0 6px;
-    background: currentColor;
-    box-shadow: 0 0 0 6px color-mix(in srgb, currentColor 18%, transparent);
+.trip {
+    left: 16px;
+    top: 16px;
+    bottom: 16px;
+    width: 292px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
 }
 
-.words { flex: 1; }
-.panel h1 { font-size: 20px; font-weight: 700; line-height: 1.25; }
-.panel p { font-size: 13.5px; color: var(--soft); margin-top: 4px; }
+.trip header { padding: 16px 18px 14px; border-bottom: 1px solid var(--border); }
+.trip .top { display: flex; align-items: center; gap: 12px; }
+.trip h2 { font-size: 14.5px; font-weight: 700; line-height: 1.3; }
+.trip small { font-size: 12.5px; color: var(--muted); }
+
+.num {
+    min-width: 46px;
+    height: 40px;
+    padding: 0 10px;
+    display: grid;
+    place-items: center;
+    border-radius: 11px;
+    background: var(--fill);
+    color: #fff;
+    font-size: 20px;
+    font-weight: 800;
+}
+
+.track { height: 6px; margin-top: 14px; border-radius: 3px; background: var(--border); overflow: hidden; }
+.track i { display: block; height: 100%; border-radius: 3px; background: var(--fill); }
+
+.list { flex: 1; overflow: hidden; padding: 10px 0; list-style: none; }
+
+.list li {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 40px;
+    padding: 0 18px;
+    font-size: 13.5px;
+    font-weight: 500;
+}
+
+.list li::before {
+    content: "";
+    position: absolute;
+    left: 24px;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    background: color-mix(in srgb, var(--accent) 38%, #fff);
+}
+
+.list i {
+    position: relative;
+    width: 15px;
+    height: 15px;
+    flex: none;
+    border-radius: 50%;
+    border: 3px solid var(--accent);
+    background: #fff;
+}
+
+.list span { flex: 1; }
+.list time { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.list .pass { min-height: 32px; font-size: 12.5px; color: var(--muted); }
+.list .pass i { width: 9px; height: 9px; margin: 0 3px; border-width: 2px; }
+.list .done { color: var(--muted); }
+.list .done::before { background: var(--border); }
+.list .done i { border-color: #b9b9cb; }
+
+.list .next {
+    min-height: 52px;
+    background: color-mix(in srgb, var(--accent) 9%, transparent);
+    color: var(--text);
+    font-size: 14.5px;
+    font-weight: 700;
+}
+
+.list .next i { background: var(--accent); }
+.list .next time { color: var(--accent); font-size: 13.5px; font-weight: 700; }
+
+/* --- Нижняя панель --- */
+.now {
+    left: 324px;
+    right: 16px;
+    bottom: 16px;
+    min-height: 104px;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    padding: 18px 22px;
+}
+
+.now small { display: block; font-size: 12.5px; font-weight: 600; line-height: 18px; color: var(--muted); }
+.now small:empty { display: none; }
+.now p { font-size: 13.5px; line-height: 18px; color: var(--soft); text-wrap: balance; }
+.now h1, .now .big b { display: block; margin: 5px 0; line-height: 34px; }
+.now h1 { font-size: 21px; font-weight: 700; line-height: 28px; margin: 8px 0; }
+.now .big { min-width: 104px; text-align: center; }
+.now .big b { font-size: 34px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.now .words { flex: 1; }
+.now .big + .words { border-left: 1px solid var(--border); padding-left: 20px; }
+.now.good .big b { color: var(--good); }
+.now.warn { border-color: #f0b27a; }
+.now.warn .big b, .now.warn h1 { color: var(--wait); }
+
+.now.rest {
+    left: 50%;
+    right: auto;
+    width: 520px;
+    transform: translateX(-50%);
+    flex-direction: column;
+    gap: 14px;
+    padding: 22px;
+    text-align: center;
+}
+
+@media (max-width: 1000px) {
+    .now { gap: 16px; padding: 16px 18px; }
+    .now h1 { font-size: 17px; line-height: 22px; }
+}
+
+/* --- Показатели --- */
+.facts { position: absolute; right: 16px; top: 16px; display: flex; gap: 8px; }
+.fact { position: static; min-width: 104px; padding: 10px 16px; border-radius: 14px; }
+.fact small { display: block; font-size: 11.5px; color: var(--muted); }
+.fact b { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.fact .late { color: var(--wait); }
+.fact .ok { color: var(--good); }
 
 .btn {
     height: 46px;
