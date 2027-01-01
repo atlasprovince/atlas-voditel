@@ -10,6 +10,7 @@ import json
 import os
 import threading
 import time
+import webbrowser
 from pathlib import Path
 
 import clr
@@ -22,10 +23,11 @@ from driver.files import ICON, ROADS, find
 from driver.frame import is_seen, remove_title_bar
 from driver.gamemap import load_game_map
 from driver.journal import log
-from driver.link import Login, Sender, Spot, Status
+from driver.link import REFUSALS, Follower, Login, Sender, Spot, Status
 from driver.page import build_page
 from driver.player import Player, Shot, State
 from driver.screen import Screen
+from driver.trip import Guide
 from driver.video import Video, VideoError
 from locator.pointer import Pointer
 from locator.roads import Roads
@@ -40,15 +42,18 @@ from System.Windows.Forms import FormWindowState, Padding  # noqa: E402
 
 TITLE = "ATLAS Водитель"
 
-_SIZE, _SMALLEST = (980, 640), (760, 540)
+_SIZE, _SMALLEST = (1080, 680), (900, 560)
 _BACKGROUND = "#f4f4f9"
 
-# Цветная полоса над шапкой: высота и цвета
+# Цветная полоса над шапкой: высота и цвета - холдинга до входа и автобусов после
 _STRIP = 3
-_LINE = (
-    (0.0, "#ffbf3c"), (0.18, "#ff7d2e"), (0.35, "#ec4a6e"), (0.52, "#8a3fd1"),
-    (0.68, "#1673b0"), (0.82, "#16b8a0"), (1.0, "#16b8a0"),
-)
+_LINES = {
+    "": (
+        (0.0, "#ffbf3c"), (0.18, "#ff7d2e"), (0.35, "#ec4a6e"), (0.52, "#8a3fd1"),
+        (0.68, "#1673b0"), (0.82, "#16b8a0"), (1.0, "#16b8a0"),
+    ),
+    "bus": ((0.0, "#3dd4a9"), (0.5, "#019ac3"), (1.0, "#385493")),
+}
 
 # Без собственных обращений WebView2 в сеть: обновлений и отчётов
 _QUIET = "--disable-background-networking --disable-component-update --disable-domain-reliability --no-pings"
@@ -69,6 +74,9 @@ _ANSWERS = {
     Status.NEW: "search", Status.IDLE: "idle", Status.ON_TRIP: "on", Status.OFFLINE: "net",
 }
 
+# Экран, когда сайт больше не пускает
+_REFUSED = {Status.REJECTED: "login", Status.NOT_LISTED: "closed", Status.OUTDATED: "old"}
+
 
 class _Buttons:
     """Всё, что странице разрешено вызывать у программы."""
@@ -85,6 +93,9 @@ class _Buttons:
     def open_site(self) -> None:
         self._window.open_site()
 
+    def open_shift(self) -> None:
+        webbrowser.open(site.ADDRESS + "/shift")
+
     def leave(self) -> None:
         self._window.leave()
 
@@ -99,6 +110,9 @@ class _Buttons:
 
     def update(self) -> None:
         self._window.update()
+
+    def paint(self, firm: str) -> None:
+        self._window.paint(firm)
 
     def look(self, on: bool) -> None:
         self._window.looking = bool(on)
@@ -117,10 +131,13 @@ class Window:
     def __init__(self, record: Path | None) -> None:
         self.looking = False
         self._handle = 0
+        self._firm = ""
         self._record = record
         self._roads = Roads(find(ROADS))
         self._account = None if record else account.load()
         self._login: Login | None = None
+        self._guide = Guide(self._roads)
+        self._follower: Follower | None = None
         self._sender: Sender | None = None
         self._player: Player | None = None
         # Номер показа: снимки прошлых показов не принимаются
@@ -128,6 +145,8 @@ class Window:
         self._found = 0.0
         self._state: State | None = None
         self._release: update.Release | None = None
+        # Рейс, маршрут которого у страницы уже есть
+        self._route = ""
         self._lock = threading.Lock()
         self._curtain = threading.Timer(_WAIT, self.reveal)
         self._curtain.daemon = True
@@ -172,14 +191,20 @@ class Window:
         # Настройки действуют только на страницу, загруженную после них
         sender.CoreWebView2.NavigateToString(build_page())
 
-    @staticmethod
-    def _paint_line(form, event, strip: int) -> None:
+    def paint(self, firm: str) -> None:
+        """Цвета полосы над шапкой."""
+        self._firm = firm if firm in _LINES else ""
+        form = self._window.native
+        form.BeginInvoke(Action(form.Invalidate))
+
+    def _paint_line(self, form, event, strip: int) -> None:
         width = form.ClientSize.Width
         if width <= 0:
             return
-        blend = ColorBlend(len(_LINE))
-        blend.Positions = [at for at, _ in _LINE]
-        blend.Colors = [Color.FromArgb(255, *bytes.fromhex(color[1:])) for _, color in _LINE]
+        line = _LINES[self._firm]
+        blend = ColorBlend(len(line))
+        blend.Positions = [at for at, _ in line]
+        blend.Colors = [Color.FromArgb(255, *bytes.fromhex(color[1:])) for _, color in line]
         area = Rectangle(0, 0, width, strip)
         brush = LinearGradientBrush(area, Color.White, Color.White, 0.0)
         brush.InterpolationColors = blend
@@ -210,6 +235,7 @@ class Window:
     def _leave(self) -> None:
         self._curtain.cancel()
         self._cancel_login()
+        self._unfollow()
         self.stop()
 
     def close(self) -> None:
@@ -264,6 +290,7 @@ class Window:
         self._account = owner
         log.info("Вход выполнен")
         self._call("enter", owner.nick)
+        self._follow()
 
     def _cancel_login(self) -> None:
         if self._login:
@@ -273,35 +300,63 @@ class Window:
     def leave(self) -> None:
         """Выйти или передумать входить."""
         self._cancel_login()
+        self._unfollow()
         self.stop()
         self._account = None
         if not self._record:
             account.forget()
 
     def _check(self) -> None:
-        """Годится ли сохранённый ключ."""
+        """Годится ли сохранённый ключ; годится или нет связи - начинает следить за рейсом."""
         owner = self._account
         try:
             me = site.me(owner.key)
         except site.Offline:
+            self._follow()
             return
         except (site.KeyRejected, site.NotListed) as error:
-            self._dismiss("login" if isinstance(error, site.KeyRejected) else "closed")
+            self._dismiss(Status.REJECTED if isinstance(error, site.KeyRejected) else Status.NOT_LISTED)
             return
         if me.outdated or not me.allowed:
-            self._dismiss("old" if me.outdated else "closed")
-        elif me.nick != owner.nick:
+            self._dismiss(Status.OUTDATED if me.outdated else Status.NOT_LISTED)
+            return
+        self._follow()
+        if me.nick != owner.nick:
             self._account = Account(owner.key, me.nick)
             account.save(self._account)
             self._call("nick", me.nick)
 
-    def _dismiss(self, name: str) -> None:
+    def _dismiss(self, status: Status) -> None:
         """Сайт больше не пускает: показ выключается. Ключ забывается, только если он отключён."""
-        log.info("Сайт не пускает: %s", name)
+        log.info("Сайт не пускает: %s", status.name)
+        self._unfollow()
         self.stop()
-        if name == "login":
+        if status is Status.REJECTED:
             self.leave()
-        self._call("show", {"screen": name, "code": ""})
+        self._call("show", {"screen": _REFUSED[status], "code": ""})
+
+    # --- Рейс ---
+
+    def _follow(self) -> None:
+        self._unfollow()
+        owner = self._account
+        if owner:
+            self._follower = Follower(owner.key, self._guide, self._tell_trip, self._dismiss)
+            self._follower.start()
+
+    def _unfollow(self) -> None:
+        if self._follower:
+            self._follower.stop()
+        self._follower = None
+        self._guide.clear()
+        self._route = ""
+
+    def _tell_trip(self) -> None:
+        """Рейс - странице; маршрут - один раз."""
+        if self._guide.have != self._route:
+            self._route = self._guide.have
+            self._call("route", self._guide.route())
+        self._call("trip", self._guide.view())
 
     # --- Показ на карте ---
 
@@ -339,8 +394,8 @@ class Window:
         if run != self._run:
             return
         sender = self._sender
-        if sender and sender.status in (Status.REJECTED, Status.NOT_LISTED):
-            self._dismiss("login" if sender.status is Status.REJECTED else "closed")
+        if sender and sender.status in REFUSALS:
+            self._dismiss(sender.status)
             return
         if shot.state is not self._state:
             self._state = shot.state
@@ -354,6 +409,7 @@ class Window:
             message["place"] = {
                 "x": round(x, 2), "y": round(y, 2), "heading": shot.place.heading, "second": shot.second,
             }
+            self._guide.move(x, y)
             if sender:
                 sender.put(Spot(x, y, shot.place.heading, pointer.on_road, time.monotonic()))
         elif shot.corner is not None and shot.second - self._found < _PATIENCE:
@@ -363,4 +419,5 @@ class Window:
         if self.looking and shot.corner is not None:
             data = cv2.imencode(".jpg", shot.corner)[1].tobytes()
             message["corner"] = "data:image/jpeg;base64," + base64.b64encode(data).decode()
+        message["trip"] = self._guide.view()
         self._call("update", message)

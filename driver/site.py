@@ -1,5 +1,5 @@
 # ATLAS - Приложение водителя: сайт
-"""Запросы к сайту автобусов: подключение программы, кто подключён, место машины."""
+"""Запросы к сайту автобусов: подключение программы, кто подключён, рейс, место машины."""
 from __future__ import annotations
 
 import http.client
@@ -30,6 +30,10 @@ class KeyRejected(Exception):
 
 class NotListed(Exception):
     """Программа этому человеку пока не открыта."""
+
+
+class Refused(Exception):
+    """Сайт не принял место."""
 
 
 @dataclass(frozen=True)
@@ -132,10 +136,20 @@ def me(key: str) -> Me:
     return Me(str(answer.get("nick", "")), bool(answer.get("allowed")), older(VERSION, answer.get("min_version") or ""))
 
 
+def trip(key: str, have: str) -> dict:
+    """Рейс водителя и итоги его дня. Маршрут рейса `have` сайт не повторяет."""
+    answer = _ask("GET", f"/app/trip?have={urllib.parse.quote(have)}", key=key)
+    if not answer.get("ok"):
+        raise Offline(str(answer.get("error", "Ответ не тот")))
+    return answer
+
+
 def send_place(key: str, x: float, y: float, heading: float | None, on_road: bool, age: float) -> bool:
     """Отправляет место; ответ - идёт ли у водителя рейс."""
     answer = _ask("POST", "/app/place", {
         "x": round(x, 2), "y": round(y, 2), "heading": None if heading is None else round(heading, 1) % 360,
         "on_road": on_road, "age_ms": round(age * 1000), "version": VERSION,
     }, key)
+    if not answer.get("ok"):
+        raise Refused(str(answer.get("error", "")))
     return bool(answer.get("trip"))

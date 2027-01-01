@@ -9,8 +9,8 @@ const LOGO = document.querySelector(".bar img").src;
 // Сторона карты в её единицах; приближения - точек окна на единицу
 const SIZE = 1080;
 const ZOOMS = [1.5, 2.2, 3.3, 5, 7.5];
-// Высота окна под панелью состояния, точек
-const PANEL = 130;
+// Высота окна под нижней панелью и ширина под списком остановок, точек
+const PANEL = 130, SIDE = 308;
 // Поле вокруг карты, точек
 const AIR = 34;
 // Дальше этого от прошлого снимка маркер ставится сразу, без хода; единиц карты
@@ -40,15 +40,6 @@ const company = (mark, icon, name, kind, soon = false) => `
         <div><b>${name}</b><span>${kind}</span></div>
         ${soon ? '<em>Скоро</em>' : NEXT}
     </button>`;
-
-const STOP = '<button class="btn calm" data-do="stop">Выключить</button>';
-const START = '<button class="btn main" data-do="start">Показать меня</button>';
-const panel = (color, title, text, button = STOP) => `
-    <div class="panel" role="status">
-        <span class="dot" style="color:var(--${color})"></span>
-        <div class="words"><h1>${title}</h1><p>${text}</p></div>
-        ${button}
-    </div>`;
 
 const SCREENS = {
     login: card(`
@@ -95,31 +86,38 @@ const SCREENS = {
             <button class="btn calm" data-do="back">Позже</button>
             <button class="btn main" data-do="update">Ещё раз</button>
         </div>`),
-    off: panel("muted", "Тебя нет на карте", "Включи, когда начнёшь работать. Машину на карте сайта увидят все", START),
-    game: panel("wait", "Запусти игру", "Машина появится на карте сама"),
-    search: panel("wait", "Ищу тебя на карте", "В помещении не получится - выйди на улицу"),
-    idle: panel("wait", "Начни рейс на сайте", "Место вижу. На карту попадёшь вместе с рейсом"),
-    net: panel("bad", "Нет связи с сайтом", "Проверь интернет. Программа подключится сама"),
-    on: panel("good", "Ты на карте", "Окно можно свернуть и спокойно ехать"),
-    lost: panel("wait", "Не вижу мини-карту", "Включи её в игре"),
-    covered: panel("wait", "Вернись в игру", "Она свёрнута или закрыта другим окном"),
-    nomap: panel("bad", "Нет карты игры", "Проверь интернет, выключи и включи показ ещё раз"),
-    fail: panel("bad", "Что-то пошло не так", "Выключи и включи показ ещё раз"),
 };
 
-// Экраны без ника в шапке и экраны, где место машины известно
-const OUTSIDE = new Set(["login", "connect", "wait", "nosite", "closed", "old", "updating", "noupdate"]);
+// Состояния после входа: цвет и надпись в шапке, что сказать водителю, кнопка
+const START = '<button class="btn main" data-do="start">Показать меня</button>';
+const AGAIN = '<button class="btn main" data-do="start">Ещё раз</button>';
+const SHIFT = '<button class="btn main" data-do="shift">Открыть смену</button>';
+const STATES = {
+    off: ["muted", "Показ выключен", "Тебя нет на карте", "Включи, когда начнёшь работать. Машину на карте сайта увидят все", START],
+    game: ["wait", "Тебя нет на карте", "Запусти игру", "Машина появится на карте сама"],
+    search: ["wait", "Тебя нет на карте", "Ищу тебя на карте", "В помещении не получится - выйди на улицу"],
+    idle: ["wait", "Не в рейсе", "Начни рейс на сайте", "Маршрут и остановки появятся здесь сами", SHIFT],
+    net: ["bad", "Нет связи", "Нет связи с сайтом", "Проверь интернет. Программа подключится сама"],
+    on: ["good", "Ты на карте", "Ты на карте", "Окно можно свернуть и спокойно ехать"],
+    lost: ["wait", "Тебя нет на карте", "Не вижу мини-карту", "Включи её в игре"],
+    covered: ["wait", "Тебя нет на карте", "Вернись в игру", "Она свёрнута или закрыта другим окном"],
+    nomap: ["bad", "Тебя нет на карте", "Нет карты игры", "Проверь интернет и попробуй ещё раз", AGAIN],
+    fail: ["bad", "Тебя нет на карте", "Что-то пошло не так", "Попробуй ещё раз", AGAIN],
+};
+
+// Состояния, где место машины известно
 const PLACED = new Set(["on", "idle", "net"]);
 
 // Поверх экрана: меню под именем и пояснение
 const OVERS = {
-    menu: `
+    menu: () => `
         <div class="menu">
+            ${screen in STATES && screen !== "off" ? '<button data-do="stop">Выключить показ</button>' : ""}
             <button data-do="about">Что видит программа</button>
             <button data-do="problem">Сообщить о проблеме</button>
             <button data-do="leave">Выйти</button>
         </div>`,
-    about: `
+    about: () => `
         <div class="veil">
             <div class="about" role="dialog" aria-modal="true">
                 <div class="corner" id="corner">Мини-карта появится,<br>когда поедешь</div>
@@ -132,7 +130,7 @@ const OVERS = {
                 </div>
             </div>
         </div>`,
-    problem: `
+    problem: () => `
         <div class="veil">
             <div class="note" role="dialog" aria-modal="true">
                 <h1>Сообщить о проблеме</h1>
@@ -150,35 +148,212 @@ let screen = "", over = "", fresh = "";
 // Место, вокруг которого показана карта, и приближение
 let place = { x: 480, y: 77 }, zoom = 5;
 // Снимки, между которыми идёт показ; опоздание снимков, секунд; идёт ли ход
-let points = [], lag = 0, riding = false;
+let points = [], lag = 0, moving = false;
+// Рейс: неизменное, что с ним сейчас, итоги дня
+let route = null, trip = null, day = null;
+// Что уже стоит в частях страницы
+const put = {};
+
+// Меняет часть страницы, только если она стала другой
+function fill(id, html) {
+    if (put[id] === html) return;
+    put[id] = html;
+    $(id).innerHTML = html;
+}
 
 function show(name) {
-    if (name === screen) return;
-    screen = name;
-    $("view").innerHTML = SCREENS[name];
-    $("car").hidden = !PLACED.has(name);
-    $("map").classList.toggle("quiet", !PLACED.has(name));
-    $("who").hidden = OUTSIDE.has(name);
-    $("news").hidden = !fresh || name === "updating";
+    if (name !== screen) {
+        const inside = name in STATES, firm = inside ? "bus" : "";
+        screen = name;
+        if (document.body.dataset.firm !== firm) {
+            document.body.dataset.firm = firm;
+            window.pywebview?.api?.paint?.(firm);
+        }
+        fill("view", SCREENS[name] || "");
+        $("car").hidden = !PLACED.has(name);
+        $("who").hidden = $("live").hidden = !inside;
+        $("news").hidden = !fresh || name === "updating";
+    }
+    render();
 }
 
 function open(name) {
     over = name;
-    $("over").innerHTML = OVERS[name] || "";
+    $("over").innerHTML = name ? OVERS[name]() : "";
     pywebview.api.look(name === "about");
+}
+
+// --- Рейс ---
+
+const minutes = (seconds) => (seconds < 60 ? "< 1 мин" : `${Math.round(seconds / 60)} мин`);
+const two = (number) => String(number).padStart(2, "0");
+const timer = (seconds) => {
+    const hours = Math.floor(seconds / 3600), rest = Math.floor(seconds / 60) % 60;
+    return `${hours ? `${hours}:${two(rest)}` : rest}:${two(seconds % 60)}`;
+};
+const clock = (seconds) => new Date(Date.now() + seconds * 1000).toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" });
+const safe = (text) => String(text).replace(/[&<>"]/g, (sign) => `&#${sign.charCodeAt()};`);
+const known = (value) => value !== null && value !== undefined;
+
+const CITY = / г\..+$/;
+// Названия без города, если он у всех один
+function names(list) {
+    const cities = new Set(list.map((name) => (name.match(CITY) || [""])[0]).filter(Boolean));
+    return list.map((name) => safe(cities.size > 1 ? name : name.replace(CITY, "")));
+}
+
+const facts = (list) => list.map(([name, value, kind = ""]) => `
+    <div class="glass fact"><small>${name}</small><b class="${kind}">${value}</b></div>`).join("");
+// Нижняя панель: число с подписями, слова, кнопка
+const now = (kind, number, [above, title, text], button = "") => `
+    <section class="glass now ${kind}">
+        ${number ? `<div class="big"><small>${number[0]}</small><b>${number[1]}</b><p>${number[2]}</p></div>` : ""}
+        <div class="words"><small>${above}</small><h1>${title}</h1><p>${text}</p></div>
+        ${button}
+    </section>`;
+const CALM = SHIFT.replace("main", "calm");
+
+// Рейс стоит на точке отметки
+const STANDS = ["wait", "go", "left", "finish"];
+
+// Идёт ли рейс с маршрутом, который можно показать
+const riding = () => Boolean(trip && route && trip.id === route.id && screen in STATES && screen !== "off");
+
+function render() {
+    const inside = screen in STATES, busy = riding();
+    const state = STATES[screen];
+    $("map").classList.toggle("quiet", !(PLACED.has(screen) || busy));
+    if (inside) {
+        const [color, text] = busy && trip.kind === "off" && PLACED.has(screen) ? ["wait", "Не на маршруте"]
+            : busy && screen === "idle" ? STATES.on : state;
+        $("live").style.setProperty("--c", `var(--${color})`);
+        fill("live", `<i></i><span>${text}</span>`);
+    }
+    fill("side", busy ? side() : "");
+    fill("facts", !inside ? "" : busy ? tripFacts() : dayFacts());
+    // Стоянка идёт и без места, остальное считается по нему
+    const placed = PLACED.has(screen) || STANDS.includes(trip?.kind);
+    fill("now", !inside ? "" : busy && placed ? stage() : home(state, busy));
+    fill("way", busy ? line() : "");
+    move();
+}
+
+function home([, , title, text, button], busy) {
+    if (busy) return now("warn", null, ["Рейс идёт", title, text], button);
+    return now("rest", null, [screen === "idle" ? "Место вижу" : "", title, text], button);
+}
+
+function dayFacts() {
+    if (!day) return "";
+    return facts([
+        ["Сегодня рейсов", day.trips], ["Пассажиров", day.passengers],
+        ["Заработано", `${Number(day.salary).toLocaleString("ru")} р`],
+    ]);
+}
+
+function tripFacts() {
+    const end = trip.eta.at(-1), list = [["В рейсе", timer(trip.ridden)]];
+    if (known(end) && trip.kind !== "finish") {
+        list.push([route.stops[trip.last].role === "end" ? "До конечной" : "До финальной", minutes(end)]);
+    }
+    if (known(trip.late)) {
+        const late = Math.round(trip.late / 60);
+        list.push(["По времени", late > 0 ? `+${late} мин` : "вовремя", late > 0 ? "late" : "ok"]);
+    }
+    return facts(list);
+}
+
+function side() {
+    const { stops } = route, titles = names(stops.map((stop) => stop.name));
+    const [from, to] = names([route.from, route.to]);
+    const from_ = from === to ? safe(route.from) : from, to_ = from === to ? safe(route.to) : to;
+    const waiting = STANDS.includes(trip.kind);
+    const rows = [];
+    for (let at = Math.max(trip.focus - 2, trip.first); at <= trip.last; at += 1) {
+        const eta = trip.eta[at - trip.focus];
+        const kind = at < trip.focus ? "done" : at === trip.focus ? "next" : "";
+        let time = "";
+        if (kind === "next" && waiting) time = "сейчас";
+        else if (kind !== "done" && known(eta)) time = kind === "next" ? minutes(eta) : clock(eta);
+        rows.push(`<li class="${kind} ${stops[at].role === "pass" ? "pass" : ""}"><i></i><span>${titles[at]}</span><time>${time}</time></li>`);
+    }
+    const way = !route.round ? "В одну сторону" : trip.first ? "Обратно" : "Туда, потом обратно";
+    return `
+        <aside class="glass trip">
+            <header>
+                <div class="top">
+                    <div class="num">${safe(route.number)}</div>
+                    <div><h2>${from_} - ${to_}</h2><small>${way}</small></div>
+                </div>
+                <div class="track"><i style="width:${(trip.along / route.passed.at(-1) * 100).toFixed(1)}%"></i></div>
+            </header>
+            <ol class="list">${rows.join("")}</ol>
+        </aside>`;
+}
+
+const POINTS = { start: "Начальная остановка", end: "Конечная остановка", final: "Финальная остановка" };
+
+function stage() {
+    const titles = names(route.stops.map((stop) => stop.name)), { focus } = trip, name = titles[focus];
+    const point = POINTS[route.stops[focus].role] || "Остановка со скриншотом";
+    // Ближайшая после `at`, где автобус стоит
+    const after = (at) => titles[route.stops.findIndex((stop, index) => index > at && stop.role !== "pass")];
+    const eta = trip.eta[0];
+    switch (trip.kind) {
+        case "wait":
+            return now("", ["Стоять ещё", timer(trip.wait), `до ${clock(trip.wait)}`],
+                [point, name, "Впусти пассажиров. Скажу, когда ехать"]);
+        case "go":
+            return now("good", ["Стоянка", "Пора", "закончена"],
+                ["Можно отправляться", `Дальше ${after(focus)}`, "Если смена открыта, сайт отметит отправление сам"], CALM);
+        case "left":
+            return now("warn", null, ["Ты уже в пути", "Отметь отправление на сайте", "Пока отметки нет, рейс стоит на остановке"], CALM);
+        case "near":
+            return now("good", null, [point, name, "Приехал - отметь прибытие на сайте"], CALM);
+        case "finish":
+            return now("good", null, [point, name, "Заверши рейс на сайте"], SHIFT);
+        case "off":
+            return now("warn", known(trip.back) ? ["До маршрута", minutes(trip.back), "по дороге"] : null,
+                ["Ты сошёл с маршрута", trip.way ? "Вернись по оранжевой линии" : "Вернись на маршрут", `Следующая остановка ${name}`]);
+        default:
+            return now("", known(eta) ? ["До остановки", timer(eta), `в ${clock(eta)}`] : null,
+                ["Следующая остановка", name, focus < trip.last ? `Потом ${after(focus)}` : point]);
+    }
+}
+
+// Путь на карте: пройденное, впереди, возвращение, остановки
+function line() {
+    const { stops, passed } = route, { along } = trip;
+    const start = stops[trip.first].along, end = stops[trip.last].along;
+    const spot = (at) => {
+        const next = Math.max(passed.findIndex((length) => length >= at), 1);
+        const [a, b] = [route.line[next - 1], route.line[next]];
+        const part = (at - passed[next - 1]) / (passed[next] - passed[next - 1] || 1);
+        return [a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part];
+    };
+    const piece = (from, to) => [spot(from), ...route.line.filter((_, at) => passed[at] > from && passed[at] < to), spot(to)];
+    const draw = (points, kind) => `<polyline class="${kind}" points="${points.map((point) => point.map((value) => value.toFixed(1)).join()).join(" ")}"/>`;
+    const ahead = piece(along, end);
+    const circles = stops.slice(trip.first, trip.last + 1).map((stop) => {
+        const [x, y] = spot(stop.along), done = stop.along < along - 1;
+        return `<circle class="${done ? "done" : ""}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${stop.role === "pass" ? 1.7 : 2.6}"/>`;
+    });
+    return draw(piece(start, along), "behind") + draw(ahead, "under") + draw(ahead, "ahead")
+        + (trip.way ? draw(trip.way, "under") + draw(trip.way, "back") : "") + circles.join("");
 }
 
 // --- Карта ---
 
-// Сдвиг карты по одной оси: машина в `middle`, но карта не уходит дальше своего края
-function shift(middle, at, room) {
+// Сдвиг карты по одной оси: машина в `middle`, но карта не уходит дальше своего края; `lead` - закрыто слева
+function shift(middle, at, room, lead = 0) {
     const size = SIZE * zoom;
-    return size < room ? (room - size) / 2 : Math.min(Math.max(middle - at * zoom, room - size - AIR), AIR);
+    return size < room ? (room - size) / 2 : Math.min(Math.max(middle - at * zoom, room - size - AIR), AIR + lead);
 }
 
 function move() {
     const ground = $("ground"), car = $("car"), map = $("map");
-    const x = shift(map.clientWidth / 2, place.x, map.clientWidth);
+    const lead = put.side ? SIDE : 0;
+    const x = shift((map.clientWidth + lead) / 2, place.x, map.clientWidth, lead);
     const y = shift(map.clientHeight * 0.42, place.y, map.clientHeight - PANEL);
     ground.style.width = ground.style.height = `${SIZE * zoom}px`;
     ground.style.transform = `translate(${x}px, ${y}px)`;
@@ -199,7 +374,7 @@ function ride() {
     while (points.length > 1 && points[1].second <= now) points.shift();
     const [a, b] = points;
     if (!b) {
-        riding = false;
+        moving = false;
         return draw(a);
     }
     const part = Math.max((now - a.second) / (b.second - a.second), 0);
@@ -228,8 +403,8 @@ function drive({ x, y, heading, second }, seen) {
         last.second = Math.min(Math.max(last.second, now - lag - DELAY), second - 0.05);
     }
     points.push(point);
-    if (!riding) {
-        riding = true;
+    if (!moving) {
+        moving = true;
         requestAnimationFrame(ride);
     }
 }
@@ -241,8 +416,15 @@ window.atlas = {
         atlas.nick(nick);
         show("off");
     },
+    route(value) {
+        route = value;
+    },
+    trip(value) {
+        ({ day, trip } = value);
+        render();
+    },
     nick(nick) {
-        $("who").querySelector("i").textContent = nick[0] || "";
+        $("who").querySelector("i b").textContent = nick[0] || "";
         $("who").querySelector("span").textContent = nick;
     },
     show({ screen: name, code }) {
@@ -251,6 +433,7 @@ window.atlas = {
         if (code) $("code").textContent = code;
     },
     update(shot) {
+        ({ day, trip } = shot.trip);
         if (shot.place) drive(shot.place, shot.seen);
         show(shot.screen);
         if (shot.corner && over === "about") {
@@ -287,8 +470,12 @@ const ACTIONS = {
     site() {
         pywebview.api.open_site();
     },
+    shift() {
+        pywebview.api.open_shift();
+    },
     leave() {
         pywebview.api.leave();
+        route = trip = day = null;
         show("login");
     },
     back() {

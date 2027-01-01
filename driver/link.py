@@ -1,5 +1,5 @@
 # ATLAS - Приложение водителя: связь с сайтом
-"""Фоновая работа с сайтом: подключение программы и отправка места."""
+"""Фоновая работа с сайтом: подключение программы, рейс и отправка места."""
 from __future__ import annotations
 
 import threading
@@ -12,9 +12,11 @@ from enum import Enum, auto
 from driver import site
 from driver.account import Account
 from driver.journal import log
+from driver.trip import Guide
 
-# Секунд между вопросами о заявке и между отправками места
+# Секунд между вопросами о заявке, между вопросами о рейсе и между отправками места
 _ASK_EVERY = 2.0
+_TRIP_EVERY = 5.0
 SEND_EVERY = 3.0
 
 
@@ -62,6 +64,41 @@ class Login(threading.Thread):
             self._show(name, code)
 
 
+class Follower(threading.Thread):
+    """
+    Следит за рейсом, пока водитель вошёл: ответы сайта - в `guide`, после каждого вызывает `tell`. Нет связи - рейс
+    остаётся прежним. `refuse` - сайт больше не пускает.
+    """
+
+    def __init__(self, key: str, guide: Guide, tell: Callable[[], None], refuse: Callable[[Status], None]) -> None:
+        super().__init__(daemon=True)
+        self._key, self._guide, self._tell, self._refuse = key, guide, tell, refuse
+        self._stopped = threading.Event()
+
+    def stop(self) -> None:
+        self._stopped.set()
+
+    def run(self) -> None:
+        problem = ""
+        while not self._stopped.is_set():
+            before, problem = problem, ""
+            try:
+                answer = site.trip(self._key, self._guide.have)
+                if self._stopped.is_set():
+                    return
+                self._guide.take(answer)
+                self._tell()
+            except (site.Offline, ValueError) as error:
+                problem = str(error)
+            except (site.KeyRejected, site.NotListed) as error:
+                if not self._stopped.is_set():
+                    self._refuse(Status.REJECTED if isinstance(error, site.KeyRejected) else Status.NOT_LISTED)
+                return
+            if problem != before:
+                log.info("Рейс: %s", problem or "есть ответ")
+            self._stopped.wait(_TRIP_EVERY)
+
+
 @dataclass(frozen=True)
 class Spot:
     """Место на карте ATLAS и когда оно снято."""
@@ -82,6 +119,11 @@ class Status(Enum):
     OFFLINE = auto()
     REJECTED = auto()
     NOT_LISTED = auto()
+    OUTDATED = auto()
+
+
+# Дальше места не отправляются
+REFUSALS = (Status.REJECTED, Status.NOT_LISTED, Status.OUTDATED)
 
 
 class Sender(threading.Thread):
@@ -109,12 +151,17 @@ class Sender(threading.Thread):
             self.status = self._send(spot, age)
             if self.status is not before:
                 log.info("Сайт: %s", self.status.name)
-            if self.status in (Status.REJECTED, Status.NOT_LISTED):
+            if self.status in REFUSALS:
                 return
 
     def _send(self, spot: Spot, age: float) -> Status:
         try:
-            on_trip = site.send_place(self._key, spot.x, spot.y, spot.heading, spot.on_road, age)
+            try:
+                on_trip = site.send_place(self._key, spot.x, spot.y, spot.heading, spot.on_road, age)
+            except site.Refused:
+                if site.me(self._key).outdated:
+                    return Status.OUTDATED
+                return Status.IDLE if self.status is Status.NEW else self.status
         except site.Offline:
             return Status.OFFLINE
         except site.KeyRejected:

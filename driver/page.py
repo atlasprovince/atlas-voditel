@@ -1,11 +1,11 @@
 # ATLAS - Приложение водителя: страница окна
-"""Страница одной строкой: стили, шрифты, карта и знак - внутри."""
+"""Страница одной строкой: стили, шрифты, карта и знаки - внутри."""
 from __future__ import annotations
 
 import base64
 from pathlib import Path
 
-from driver.files import ATLAS_MAP, LOGO, find
+from driver.files import ATLAS_MAP, BUS_LOGO, LOGO, find
 
 _UI = Path(__file__).resolve().parent / "ui"
 _FONTS = {"cyrillic": "U+0400-045F, U+2116", "latin": "U+0000-00FF, U+2000-206F"}
@@ -31,6 +31,7 @@ def build_page() -> str:
         "STYLE": (_UI / "style.css").read_text("utf-8"),
         "SCRIPT": (_UI / "app.js").read_text("utf-8"),
         "LOGO": _data(find(LOGO), "image/png"),
+        "BUS_LOGO": _data(find(BUS_LOGO), "image/png"),
         "MAP": find(ATLAS_MAP).read_text("utf-8"),
     }
     for name, text in parts.items():

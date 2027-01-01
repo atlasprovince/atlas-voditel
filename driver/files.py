@@ -1,5 +1,5 @@
-# ATLAS - Приложение водителя: карта и знак
-"""Карта ATLAS с дорогами - в `maps`, знак - в `brand`."""
+# ATLAS - Приложение водителя: карта и знаки
+"""Карта ATLAS с дорогами - в `maps`, знаки - в `brand`."""
 from __future__ import annotations
 
 import sys
@@ -11,9 +11,10 @@ _INSIDE = getattr(sys, "_MEIPASS", None)
 ATLAS_MAP = "maps/atlas.svg"
 ROADS = "maps/roads.json"
 LOGO = "brand/logo.png"
+BUS_LOGO = "brand/bus.png"
 ICON = "brand/icon.ico"
 
-ALL = (ATLAS_MAP, ROADS, LOGO, ICON)
+ALL = (ATLAS_MAP, ROADS, LOGO, BUS_LOGO, ICON)
 
 
 def find(name: str) -> Path:
