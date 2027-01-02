@@ -16,8 +16,8 @@ import numpy as np
 from locator.correlation import Pattern, Spectrum, make_pattern
 
 WIDTH, HEIGHT = 420, 400
-# Высота экрана, с которого взяты размеры
-SCREEN = 1440
+# Ширина экрана, с которого взяты размеры
+SCREEN = 2560
 CENTER = (205, 203)
 RADIUS = 165
 
@@ -55,9 +55,9 @@ class North:
 # --- Угол экрана ---
 
 def corner_box(width: int, height: int) -> tuple[int, int, int, int]:
-    """Где на экране угол с мини-картой: слева, сверху, ширина, высота. Интерфейс игры растёт с высотой экрана."""
-    ratio = height / SCREEN
-    box = min(round(WIDTH * ratio), width), round(HEIGHT * ratio)
+    """Где на экране угол с мини-картой: слева, сверху, ширина, высота. Интерфейс игры растёт с шириной экрана."""
+    ratio = width / SCREEN
+    box = round(WIDTH * ratio), min(round(HEIGHT * ratio), height)
     return 0, height - box[1], *box
 
 

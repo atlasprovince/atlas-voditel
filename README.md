@@ -105,6 +105,7 @@ python -m venv .venv
 | `python -m checks.trip` | Ведение по рейсу, сход с маршрута и возвращение | Карта ATLAS |
 | `python -m checks.places` | Нарисованные мини-карты по всей карте | Обе карты |
 | `python -m checks.record` | Поездка из записи | Обе карты, вырезки из записи |
+| `python -m checks.screens` | Экраны разных размеров | Карта игры, вырезки из записи |
 | `python -m checks.video запись.mp4` | Чтение видео и темп | То же и сама запись |
 
 Сборка: `python -m pip install -r requirements-build.txt`, потом `python build.py`. Выпуск: метка `vX.Y.Z`, та же
