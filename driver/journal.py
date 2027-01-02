@@ -20,7 +20,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from driver.gamemap import FOLDER
+from driver.files import FOLDER
 from driver.version import VERSION
 
 _FILE = FOLDER / "journal.txt"

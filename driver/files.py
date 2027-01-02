@@ -1,9 +1,12 @@
-# ATLAS - Приложение водителя: карта и знаки
-"""Карта ATLAS с дорогами - в `maps`, знаки - в `brand`."""
+# ATLAS - Приложение водителя: файлы
+"""Карта ATLAS с дорогами - в `maps`, знаки - в `brand`, своё на компьютере водителя - в `FOLDER`."""
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
+
+FOLDER = Path(os.environ["LOCALAPPDATA"]) / "ATLAS Водитель"
 
 _ROOT = Path(__file__).resolve().parent.parent
 _INSIDE = getattr(sys, "_MEIPASS", None)

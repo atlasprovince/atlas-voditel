@@ -1,7 +1,8 @@
 # ATLAS - Приложение водителя: сайт
-"""Запросы к сайту автобусов: подключение программы, кто подключён, рейс, место машины."""
+"""Запросы к сайту автобусов: подключение программы, кто подключён, карта игры, рейс, место машины."""
 from __future__ import annotations
 
+import hashlib
 import http.client
 import json
 import os
@@ -17,7 +18,8 @@ ADDRESS = os.environ.get("ATLAS_SITE", "https://bus.atlasprovince.com")
 
 # Секунд на ответ и попыток подряд
 _TIMEOUT, _TRIES = 4, 2
-_LIMIT = 100_000
+# Наибольший ответ и наибольшая карта, байт
+_LIMIT, _MAP_LIMIT = 100_000, 20_000_000
 
 
 class Offline(Exception):
@@ -58,14 +60,19 @@ class _Line(threading.local):
 
     connection: http.client.HTTPConnection | None = None
 
-    def ask(self, method: str, path: str, data: bytes | None, headers: dict[str, str]) -> tuple[int, bytes]:
+    def ask(
+        self, method: str, path: str, data: bytes | None, headers: dict[str, str], limit: int,
+    ) -> tuple[int, bytes]:
         for attempt in range(_TRIES):
             try:
                 if not self.connection:
                     self.connection = _connect()
                 self.connection.request(method, path, data, headers)
                 answer = self.connection.getresponse()
-                return answer.status, answer.read(_LIMIT)
+                body = answer.read(limit)
+                if answer.length:
+                    raise http.client.IncompleteRead(body, answer.length)
+                return answer.status, body
             except (OSError, http.client.HTTPException) as error:
                 self.close()
                 if attempt == _TRIES - 1:
@@ -94,19 +101,28 @@ def _connect() -> http.client.HTTPConnection:
     return connection
 
 
-def _ask(method: str, path: str, body: dict | None = None, key: str = "") -> dict:
-    headers = {"User-Agent": f"AtlasDriver/{VERSION}", "Accept": "application/json"}
-    data = None
-    if body is not None:
-        data = json.dumps(body).encode()
-        headers["Content-Type"] = "application/json"
+def _send(
+    method: str, path: str, data: bytes | None, headers: dict[str, str], key: str, limit: int = _LIMIT,
+) -> tuple[int, bytes]:
+    """Код и тело ответа; отказ по ключу - исключением."""
+    headers["User-Agent"] = f"AtlasDriver/{VERSION}"
     if key:
         headers["Authorization"] = f"Bearer {key}"
-    status, answer = _line.ask(method, path, data, headers)
+    status, answer = _line.ask(method, path, data, headers, limit)
     if status == 401:
         raise KeyRejected
     if status == 403:
         raise NotListed
+    return status, answer
+
+
+def _ask(method: str, path: str, body: dict | None = None, key: str = "") -> dict:
+    headers = {"Accept": "application/json"}
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode()
+        headers["Content-Type"] = "application/json"
+    status, answer = _send(method, path, data, headers, key)
     if status != 200:
         raise Offline(f"Ответ {status}")
     try:
@@ -136,6 +152,19 @@ def me(key: str) -> Me:
     return Me(str(answer.get("nick", "")), bool(answer.get("allowed")), older(VERSION, answer.get("min_version") or ""))
 
 
+def game_map(key: str, have: bytes) -> bytes | None:
+    """Карта игры; `None` - у программы уже такая же."""
+    headers = {"Accept": "image/jpeg"}
+    if have:
+        headers["If-None-Match"] = f'"{hashlib.sha256(have).hexdigest()}"'
+    status, answer = _send("GET", "/app/map", None, headers, key, _MAP_LIMIT)
+    if status == 304:
+        return None
+    if status != 200:
+        raise Offline(f"Ответ {status}")
+    return answer
+
+
 def trip(key: str, have: str) -> dict:
     """Рейс водителя и итоги его дня. Маршрут рейса `have` сайт не повторяет."""
     answer = _ask("GET", f"/app/trip?have={urllib.parse.quote(have)}", key=key)
@@ -153,3 +182,8 @@ def send_place(key: str, x: float, y: float, heading: float | None, on_road: boo
     if not answer.get("ok"):
         raise Refused(str(answer.get("error", "")))
     return bool(answer.get("trip"))
+
+
+def leave_map(key: str) -> None:
+    """Показ выключен: сайт убирает машину с карты сразу."""
+    _ask("POST", "/app/place/off", {}, key)

@@ -103,7 +103,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .news {
     height: 28px;
     padding: 0 14px;
-    border-radius: 14px;
+    border-radius: 8px;
     background: var(--fill);
     color: #fff;
     font-size: 12.5px;
@@ -276,14 +276,14 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .trip {
     left: 16px;
     top: 16px;
-    bottom: 16px;
+    max-height: calc(100% - 32px);
     width: 292px;
     display: flex;
     flex-direction: column;
     overflow: hidden;
 }
 
-.trip header { padding: 16px 18px 14px; border-bottom: 1px solid var(--border); }
+.trip header { flex: none; padding: 16px 18px 14px; border-bottom: 1px solid var(--border); }
 .trip .top { display: flex; align-items: center; gap: 12px; }
 .trip h2 { font-size: 14.5px; font-weight: 700; line-height: 1.3; }
 .trip small { font-size: 12.5px; color: var(--muted); }
@@ -304,7 +304,9 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .track { height: 6px; margin-top: 14px; border-radius: 3px; background: var(--border); overflow: hidden; }
 .track i { display: block; height: 100%; border-radius: 3px; background: var(--fill); }
 
-.list { flex: 1; overflow: hidden; padding: 10px 0; list-style: none; }
+.list { overflow: hidden; padding: 10px 0; list-style: none; }
+/* Остановки, которым не хватило места, уходят плавно */
+.list.long { mask: linear-gradient(#000 calc(100% - 56px), transparent); }
 
 .list li {
     position: relative;
@@ -338,11 +340,17 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 }
 
 .list span { flex: 1; }
+.list small { display: block; font-size: 11.5px; font-weight: 500; line-height: 15px; }
+.list .end { min-height: 46px; }
 .list time { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .list .pass { min-height: 32px; font-size: 12.5px; color: var(--muted); }
 .list .pass i { width: 9px; height: 9px; margin: 0 3px; border-width: 2px; }
 .list .done { color: var(--muted); }
 .list .done::before { background: var(--border); }
+/* Линия начинается и кончается на кружках, а выше показанных остановок - растворяется */
+.list .first::before { top: 50%; }
+.list .last::before { bottom: 50%; }
+.list .more::before { mask: linear-gradient(transparent, #000 50%); }
 .list .done i { border-color: #b9b9cb; }
 
 .list .next {

@@ -245,7 +245,7 @@ class Guide:
             first = max((index for index in turns if index < last), default=0)
             return {"day": self._day, "trip": {
                 "id": trip.id, "kind": kind, "along": round(self._along, 1), "first": first, "focus": focus,
-                "last": last, "eta": [self._eta(trip, stops[index].along, left + (back or 0)) for index in range(focus, last + 1)],
+                "last": last, "eta": [self._eta(trip, stops[index].along, left + (back or 0)) for index in range(focus, len(stops))],
                 "ridden": round(now - trip.started), "wait": left, "late": self._late(trip, now),
                 "way": self._way.round(1).tolist() if self._off and self._way is not None else None,
                 "back": back,
@@ -260,7 +260,7 @@ class Guide:
         return max(round(wait * 60 - (now - trip.arrived.get(trip.at, now))), 0)
 
     def _eta(self, trip: _Trip, along: float, left: int) -> int | None:
-        """Через сколько будет в этом месте пути; `left` - до этого стоять или возвращаться."""
+        """Через сколько будет в этом месте пути, со стоянками по дороге; `left` - до этого стоять или возвращаться."""
         total, start = float(left), self._along
         for point in range(trip.at if trip.waiting else max(trip.at - 1, 0), len(trip.route.usual)):
             begin, end = trip.route.along(point), trip.route.along(point + 1)
@@ -270,6 +270,8 @@ class Guide:
                 return None
             total += trip.route.usual[point] * (min(along, end) - start) / max(end - begin, 1e-6)
             start = end
+            if along > end:
+                total += (trip.route.waits[point + 1] or 0) * 60
         return round(total)
 
     def _late(self, trip: _Trip, now: float) -> int | None:

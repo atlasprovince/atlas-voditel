@@ -16,8 +16,8 @@ from locator.roads import Roads
 
 WORK = Path(__file__).resolve().parent.parent / "work"
 MAPS = WORK / "maps"
-# Та же карта, что скачивает программа
-GAME_MAP = MAPS / "game_site.jpg"
+# Карта игры, летняя: по ней ищется место в любой сезон
+GAME_MAP = MAPS / "game_summer.jpg"
 WORKERS = 8
 
 

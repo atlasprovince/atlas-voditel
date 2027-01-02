@@ -11,7 +11,7 @@ import subprocess
 import urllib.request
 from dataclasses import dataclass
 
-from driver.gamemap import FOLDER
+from driver.files import FOLDER
 from driver.version import VERSION, older
 
 RELEASES = "https://api.github.com/repos/atlasprovince/atlas-voditel/releases/latest"

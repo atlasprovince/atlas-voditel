@@ -18,13 +18,15 @@ from locator.minimap import (
     ARROW_CENTER, CENTER, HEIGHT, NORTH_RADIUS, NORTH_RING, RADIUS, WIDTH, draw_arrow, find_arrow,
 )
 from locator.search import VIEW_RADIUS, Match
-from locator.tracker import Tracker
+from locator.tracker import NEAR_SURE, Tracker
 
 PARTS = 12
 # Доля чужих мест, которую принимаем; на малом числе точек - с поправкой на случайность, 95%
 WRONG_SHARE = 0.005
 # Дальше этого от настоящего места - ошибка, единиц карты
 WRONG = 4
+# Улица Победы вдоль нового квартала, на старых картах игры его нет
+QUARTER = ((921, 105), (932, 93), (952, 81))
 
 
 # --- Рисунок мини-карты ---
@@ -72,7 +74,7 @@ def draw(
 
 def part(index: int, count: int) -> list[tuple]:
     game, roads = load_map(GAME_MAP), load_roads()
-    source = read_image(MAPS / "game_winter.jpg")
+    source = read_image(MAPS / "game_winter.webp")
     rng = np.random.default_rng(index)
     rows = []
 
@@ -105,7 +107,23 @@ def part(index: int, count: int) -> list[tuple]:
     return rows
 
 
+def quarter() -> int:
+    """Сколько точек вдоль нового квартала программа узнаёт уверенно, из двадцати одной."""
+    game, source = load_map(GAME_MAP), read_image(MAPS / "game_winter.webp")
+    rng = np.random.default_rng(0)
+    found = 0
+    for at in np.linspace(0, 2, 21):
+        x, y = (float(np.interp(at, range(3), line)) for line in zip(*QUARTER))
+        image = draw(source, x, y, rng.uniform(0, 360), 1.4, rng.uniform(0, 360), rng)
+        tracker = Tracker(game)
+        tracker._last, tracker._seen_at = Match(1, x, y, 1.4), 0.0
+        place = tracker.update(image, 0.5)
+        found += bool(place and np.hypot(place.x - x, place.y - y) <= 2 and place.score >= NEAR_SURE)
+    return found
+
+
 # --- Итоги ---
+
 
 POINTS = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 480
 
@@ -137,6 +155,7 @@ def main() -> int:
     return verdict([
         ("стрелка прочитана в 95% снимков, ошибка до 3 градусов",
          len(arrows) >= total * 0.95 and np.percentile(arrows, 95) <= 3),
+        ("в новом квартале место уверенное", quarter() == 21),
         ("рядом с прошлым чужих мест не больше 0,5%", len(wrong[3]) <= allowed(total)),
         ("по всей карте чужих мест не больше 0,5%", len(wrong[4]) <= allowed(total)),
     ])

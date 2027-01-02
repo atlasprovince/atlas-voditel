@@ -76,6 +76,7 @@ def main() -> int:
     rng, roads = np.random.default_rng(1), load_roads()
     ways, guide = Ways(roads), Guide(roads)
     forgotten = True
+    backs: list[float] = []
     errors, etas, false_off, noticed, returned, rides = [], [], 0, [], 0, 0
     while rides < RIDES:
         data = _route(ways, roads.nodes, rng)
@@ -98,7 +99,10 @@ def main() -> int:
                 guide.move(*(here + side + rng.normal(0, NOISE, 2)), now)
                 view = guide.view(now)["trip"]
                 errors.append(abs(view["along"] - along))
-                etas.append(abs(view["eta"][-1] - (end - along) / SPEED))
+                etas.append(abs(view["eta"][view["last"] - view["focus"]] - (end - along) / SPEED))
+                if at == 1:
+                    whole = view["eta"][-1] - view["eta"][view["last"] - view["focus"]]
+                    backs.append(abs(whole - 300 - (shape["stops"][-1]["along"] - end) / SPEED))
                 false_off += view["kind"] == "off"
             if at == 1:
                 # Машина стоит в стороне, потом едет по показанному пути
@@ -124,6 +128,7 @@ def main() -> int:
         ("Дальше 6 единиц - не больше одного места из тысячи, дальше 30 - ни одного", far <= 0.001 and max(errors) <= 30),
         ("Ложных сходов нет", false_off == 0),
         ("Каждый сход замечен за 9-12 секунд", all(9 <= second <= 12 for second in noticed)),
+        ("Время обратного конца - с учётом стоянки на конечной", max(backs) <= 2),
         ("Уехал без отметки отправления - замечено", forgotten),
         ("Путь назад приводит на маршрут", noticed and returned == len(noticed)),
     ])

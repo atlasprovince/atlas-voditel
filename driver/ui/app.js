@@ -108,6 +108,15 @@ const STATES = {
 // Состояния, где место машины известно
 const PLACED = new Set(["on", "idle", "net"]);
 
+// Почему места нет - для шапки: на стоянке нижняя панель занята временем
+const REASONS = {
+    game: "Игра не запущена",
+    search: "Ищу тебя на карте",
+    lost: "Не вижу мини-карту",
+    covered: "Игра свёрнута или закрыта окном",
+    nomap: "Нет карты игры",
+};
+
 // Поверх экрана: меню под именем и пояснение
 const OVERS = {
     menu: () => `
@@ -222,20 +231,29 @@ const riding = () => Boolean(trip && route && trip.id === route.id && screen in 
 function render() {
     const inside = screen in STATES, busy = riding();
     const state = STATES[screen];
+    const stands = busy && STANDS.includes(trip.kind);
     $("map").classList.toggle("quiet", !(PLACED.has(screen) || busy));
     if (inside) {
         const [color, text] = busy && trip.kind === "off" && PLACED.has(screen) ? ["wait", "Не на маршруте"]
-            : busy && screen === "idle" ? STATES.on : state;
+            : busy && screen === "idle" ? STATES.on
+            : stands && REASONS[screen] ? [state[0], REASONS[screen]] : state;
         $("live").style.setProperty("--c", `var(--${color})`);
         fill("live", `<i></i><span>${text}</span>`);
     }
     fill("side", busy ? side() : "");
+    fit();
     fill("facts", !inside ? "" : busy ? tripFacts() : dayFacts());
     // Стоянка идёт и без места, остальное считается по нему
-    const placed = PLACED.has(screen) || STANDS.includes(trip?.kind);
+    const placed = PLACED.has(screen) || stands;
     fill("now", !inside ? "" : busy && placed ? stage() : home(state, busy));
     fill("way", busy ? line() : "");
     move();
+}
+
+// Хватило ли места списку остановок
+function fit() {
+    const list = document.querySelector(".list");
+    list?.classList.toggle("long", list.scrollHeight > list.clientHeight + 1);
 }
 
 function home([, , title, text, button], busy) {
@@ -252,7 +270,7 @@ function dayFacts() {
 }
 
 function tripFacts() {
-    const end = trip.eta.at(-1), list = [["В рейсе", timer(trip.ridden)]];
+    const end = trip.eta[trip.last - trip.focus], list = [["В рейсе", timer(trip.ridden)]];
     if (known(end) && trip.kind !== "finish") {
         list.push([route.stops[trip.last].role === "end" ? "До конечной" : "До финальной", minutes(end)]);
     }
@@ -269,13 +287,16 @@ function side() {
     const from_ = from === to ? safe(route.from) : from, to_ = from === to ? safe(route.to) : to;
     const waiting = STANDS.includes(trip.kind);
     const rows = [];
-    for (let at = Math.max(trip.focus - 2, trip.first); at <= trip.last; at += 1) {
+    const start = Math.max(trip.focus - 2, 0);
+    for (let at = start; at < stops.length; at += 1) {
         const eta = trip.eta[at - trip.focus];
         const kind = at < trip.focus ? "done" : at === trip.focus ? "next" : "";
         let time = "";
         if (kind === "next" && waiting) time = "сейчас";
         else if (kind !== "done" && known(eta)) time = kind === "next" ? minutes(eta) : clock(eta);
-        rows.push(`<li class="${kind} ${stops[at].role === "pass" ? "pass" : ""}"><i></i><span>${titles[at]}</span><time>${time}</time></li>`);
+        const place = at === 0 ? "first" : at === stops.length - 1 ? "last" : at === start ? "more" : "";
+        const turn = stops[at].role === "end" ? "<small>Конечная</small>" : "";
+        rows.push(`<li class="${kind} ${stops[at].role} ${place}"><i></i><span>${titles[at]}${turn}</span><time>${time}</time></li>`);
     }
     const way = !route.round ? "В одну сторону" : trip.first ? "Обратно" : "Туда, потом обратно";
     return `
@@ -524,7 +545,10 @@ document.addEventListener("keydown", (event) => {
 window.addEventListener("blur", () => {
     if (over === "menu") open("");
 });
-window.addEventListener("resize", move);
+window.addEventListener("resize", () => {
+    fit();
+    move();
+});
 $("map").addEventListener("wheel", (event) => {
     const now = ZOOMS.indexOf(zoom) + (event.deltaY < 0 ? 1 : -1);
     zoom = ZOOMS[Math.min(Math.max(now, 0), ZOOMS.length - 1)];

@@ -10,7 +10,7 @@ import json
 from ctypes import wintypes
 from dataclasses import asdict, dataclass
 
-from driver.gamemap import FOLDER
+from driver.files import FOLDER
 
 _FILE = FOLDER / "account.dat"
 _NO_WINDOWS = 0x1

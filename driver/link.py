@@ -127,7 +127,7 @@ REFUSALS = (Status.REJECTED, Status.NOT_LISTED, Status.OUTDATED)
 
 
 class Sender(threading.Thread):
-    """Раз в `SEND_EVERY` секунд отправляет последнее место; нового нет - молчит."""
+    """Раз в `SEND_EVERY` секунд отправляет последнее место; нового нет - молчит. Остановлен - говорит об этом сайту."""
 
     def __init__(self, key: str) -> None:
         super().__init__(daemon=True)
@@ -153,6 +153,10 @@ class Sender(threading.Thread):
                 log.info("Сайт: %s", self.status.name)
             if self.status in REFUSALS:
                 return
+        try:
+            site.leave_map(self._key)
+        except (site.Offline, site.KeyRejected, site.NotListed) as error:
+            log.info("Сайт не узнал, что показ выключен: %s %s", type(error).__name__, error)
 
     def _send(self, spot: Spot, age: float) -> Status:
         try:

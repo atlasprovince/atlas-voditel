@@ -45,8 +45,9 @@ TITLE = "ATLAS Водитель"
 _SIZE, _SMALLEST = (1080, 680), (900, 560)
 _BACKGROUND = "#f4f4f9"
 
-# Цветная полоса над шапкой: высота и цвета - холдинга до входа и автобусов после
-_STRIP = 3
+# Цветная полоса над шапкой: высота и цвета - холдинга до входа и автобусов после. Верхнюю точку закрывает рамка
+# Windows. Высота всегда чётная: под нечётной Windows рисует страницу на точку выше, поверх полосы
+_STRIP = 4
 _LINES = {
     "": (
         (0.0, "#ffbf3c"), (0.18, "#ff7d2e"), (0.35, "#ec4a6e"), (0.52, "#8a3fd1"),
@@ -60,6 +61,9 @@ _QUIET = "--disable-background-networking --disable-component-update --disable-d
 
 # Сколько секунд окно ждёт первой отрисовки страницы
 _WAIT = 5.0
+
+# Сколько секунд закрытая программа ждёт, пока сайт узнает, что показ выключен
+_PARTING = 3.0
 
 # Сколько секунд без места надпись остаётся прежней
 _PATIENCE = 1.0
@@ -139,6 +143,8 @@ class Window:
         self._guide = Guide(self._roads)
         self._follower: Follower | None = None
         self._sender: Sender | None = None
+        # Прошлая отправка: ещё говорит сайту, что показ выключен
+        self._parting: Sender | None = None
         self._player: Player | None = None
         # Номер показа: снимки прошлых показов не принимаются
         self._run = 0
@@ -166,6 +172,8 @@ class Window:
             filter(None, (os.environ.get("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"), _QUIET))
         )
         webview.start(gui="edgechromium", icon=str(find(ICON)))
+        if self._parting:
+            self._parting.join(_PARTING)
 
     # --- Окно ---
 
@@ -174,7 +182,7 @@ class Window:
         # Окно прозрачно, пока страница не нарисована, но не дольше `_WAIT`
         form.Opacity = 0
         self._curtain.start()
-        strip = round(_STRIP * form.DeviceDpi / 96)
+        strip = 2 * round(_STRIP * form.DeviceDpi / 192)
         form.Padding = Padding(0, strip, 0, 0)
         form.Paint += lambda sender, event: self._paint_line(form, event, strip)
         form.Resize += lambda sender, event: form.Invalidate(Rectangle(0, 0, form.ClientSize.Width, strip))
@@ -367,10 +375,13 @@ class Window:
             self._found, self._state = -_PATIENCE, None
             log.info("Показ включён")
             pointer = Pointer(self._roads)
-            if self._account:
-                self._sender = Sender(self._account.key)
+            key = self._account.key if self._account else ""
+            if key:
+                self._sender = Sender(key)
                 self._sender.start()
-            self._player = Player(self._source(), load_game_map, lambda shot: self._show(run, pointer, shot))
+            self._player = Player(
+                self._source(), lambda: load_game_map(key), lambda shot: self._show(run, pointer, shot),
+            )
             self._player.start()
 
     def _source(self) -> Screen | Video:
@@ -388,6 +399,7 @@ class Window:
             self._player = None
             if self._sender:
                 self._sender.stop()
+                self._parting = self._sender
             self._sender = None
 
     def _show(self, run: int, pointer: Pointer, shot: Shot) -> None:
