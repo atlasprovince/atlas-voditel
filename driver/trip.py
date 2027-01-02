@@ -110,8 +110,8 @@ class _Trip:
 class Guide:
     """Ведёт по рейсу. `take` - ответы сайта, `move` - места машины, `view` - что показать."""
 
-    def __init__(self, roads: Roads) -> None:
-        self._ways = Ways(roads)
+    def __init__(self) -> None:
+        self._ways: Ways | None = None
         self._lock = threading.Lock()
         self._trip: _Trip | None = None
         self._day: dict | None = None
@@ -122,6 +122,10 @@ class Guide:
         """Рейс, маршрут которого уже есть."""
         trip = self._trip
         return trip.id if trip else ""
+
+    def learn(self, roads: Roads) -> None:
+        """Дороги для пути назад; без них он не показывается."""
+        self._ways = Ways(roads)
 
     def clear(self) -> None:
         with self._lock:
@@ -191,7 +195,7 @@ class Guide:
             if self._off_since is None:
                 self._off_since = now
             self._off = now - self._off_since >= _OFF_FOR
-            if self._off and now - self._way_at >= _AGAIN:
+            if self._off and self._ways and now - self._way_at >= _AGAIN:
                 ahead = trip.route.cut(self._along, end)
                 self._way, self._way_at = self._ways.to_line(x, y, ahead), now
 

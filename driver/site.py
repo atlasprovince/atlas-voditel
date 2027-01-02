@@ -1,5 +1,5 @@
 # ATLAS - Приложение водителя: сайт
-"""Запросы к сайту автобусов: подключение программы, кто подключён, карта игры, рейс, место машины."""
+"""Запросы к сайту автобусов: подключение программы, кто подключён, карты, рейс, место машины."""
 from __future__ import annotations
 
 import hashlib
@@ -152,12 +152,12 @@ def me(key: str) -> Me:
     return Me(str(answer.get("nick", "")), bool(answer.get("allowed")), older(VERSION, answer.get("min_version") or ""))
 
 
-def game_map(key: str, have: bytes) -> bytes | None:
-    """Карта игры; `None` - у программы уже такая же."""
-    headers = {"Accept": "image/jpeg"}
+def load_map(key: str, address: str, have: bytes) -> bytes | None:
+    """Файл карты; `None` - у программы уже такой же."""
+    headers = {}
     if have:
         headers["If-None-Match"] = f'"{hashlib.sha256(have).hexdigest()}"'
-    status, answer = _send("GET", "/app/map", None, headers, key, _MAP_LIMIT)
+    status, answer = _send("GET", address, None, headers, key, _MAP_LIMIT)
     if status == 304:
         return None
     if status != 200:

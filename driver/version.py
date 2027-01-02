@@ -1,5 +1,5 @@
 # ATLAS - Приложение водителя: версия
-VERSION = "1.0.5"
+VERSION = "1.0.6"
 
 
 def older(version: str, than: str) -> bool:

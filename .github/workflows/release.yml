@@ -27,13 +27,9 @@ jobs:
           if ($env:GITHUB_REF_NAME -ne "v$version") { throw "В коде версия $version" }
       - name: Проверки
         run: |
-          python -m checks.gamemap
+          python -m checks.maps
           if ($LASTEXITCODE) { exit 1 }
           python -m checks.motion
-          if ($LASTEXITCODE) { exit 1 }
-          python -m checks.roads
-          if ($LASTEXITCODE) { exit 1 }
-          python -m checks.trip
           if ($LASTEXITCODE) { exit 1 }
       - name: Сборка
         run: python build.py

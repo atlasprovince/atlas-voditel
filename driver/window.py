@@ -19,18 +19,18 @@ import webview
 
 from driver import account, journal, site, update
 from driver.account import Account
-from driver.files import ICON, ROADS, find
+from driver.files import ICON, find
 from driver.frame import is_seen, remove_title_bar
-from driver.gamemap import load_game_map
 from driver.journal import log
 from driver.link import REFUSALS, Follower, Login, Sender, Spot, Status
+from driver.maps import load_atlas, load_game_map, refresh_atlas
 from driver.page import build_page
 from driver.player import Player, Shot, State
 from driver.screen import Screen
 from driver.trip import Guide
 from driver.video import Video, VideoError
+from locator.gamemap import GameMap
 from locator.pointer import Pointer
-from locator.roads import Roads
 
 clr.AddReference("System.Windows.Forms")
 clr.AddReference("System.Drawing")
@@ -137,15 +137,18 @@ class Window:
         self._handle = 0
         self._firm = ""
         self._record = record
-        self._roads = Roads(find(ROADS))
+        self._atlas = load_atlas()
         self._account = None if record else account.load()
         self._login: Login | None = None
-        self._guide = Guide(self._roads)
+        self._guide = Guide()
+        if self._atlas:
+            self._guide.learn(self._atlas.roads)
         self._follower: Follower | None = None
         self._sender: Sender | None = None
         # Прошлая отправка: ещё говорит сайту, что показ выключен
         self._parting: Sender | None = None
         self._player: Player | None = None
+        self._pointer: Pointer | None = None
         # Номер показа: снимки прошлых показов не принимаются
         self._run = 0
         self._found = 0.0
@@ -154,6 +157,7 @@ class Window:
         # Рейс, маршрут которого у страницы уже есть
         self._route = ""
         self._lock = threading.Lock()
+        self._atlas_lock = threading.Lock()
         self._curtain = threading.Timer(_WAIT, self.reveal)
         self._curtain.daemon = True
 
@@ -197,7 +201,7 @@ class Window:
         settings.IsPinchZoomEnabled = False
         settings.IsReputationCheckingRequired = False
         # Настройки действуют только на страницу, загруженную после них
-        sender.CoreWebView2.NavigateToString(build_page())
+        sender.CoreWebView2.NavigateToString(build_page(self._atlas.picture if self._atlas else ""))
 
     def paint(self, firm: str) -> None:
         """Цвета полосы над шапкой."""
@@ -298,6 +302,7 @@ class Window:
         self._account = owner
         log.info("Вход выполнен")
         self._call("enter", owner.nick)
+        self._take_atlas(owner.key)
         self._follow()
 
     def _cancel_login(self) -> None:
@@ -328,11 +333,12 @@ class Window:
         if me.outdated or not me.allowed:
             self._dismiss(Status.OUTDATED if me.outdated else Status.NOT_LISTED)
             return
-        self._follow()
         if me.nick != owner.nick:
             self._account = Account(owner.key, me.nick)
             account.save(self._account)
             self._call("nick", me.nick)
+        self._take_atlas(owner.key)
+        self._follow()
 
     def _dismiss(self, status: Status) -> None:
         """Сайт больше не пускает: показ выключается. Ключ забывается, только если он отключён."""
@@ -342,6 +348,15 @@ class Window:
         if status is Status.REJECTED:
             self.leave()
         self._call("show", {"screen": _REFUSED[status], "code": ""})
+
+    def _take_atlas(self, key: str) -> None:
+        """Новая карта ATLAS с сайта - окну и рейсу. Просят её и вход, и показ: второй ждёт первого."""
+        with self._atlas_lock:
+            if not refresh_atlas(key):
+                return
+            self._atlas = load_atlas()
+            self._guide.learn(self._atlas.roads)
+            self._call("ground", self._atlas.picture)
 
     # --- Рейс ---
 
@@ -374,15 +389,26 @@ class Window:
             run = self._run
             self._found, self._state = -_PATIENCE, None
             log.info("Показ включён")
-            pointer = Pointer(self._roads)
             key = self._account.key if self._account else ""
             if key:
                 self._sender = Sender(key)
                 self._sender.start()
             self._player = Player(
-                self._source(), lambda: load_game_map(key), lambda shot: self._show(run, pointer, shot),
+                self._source(), lambda: self._load_maps(run, key), lambda shot: self._show(run, shot),
             )
             self._player.start()
+
+    def _load_maps(self, run: int, key: str) -> GameMap:
+        """Карты для показа; нет какой-то - `OSError`."""
+        if key and not self._atlas:
+            self._take_atlas(key)
+        if not self._atlas:
+            raise OSError("Карты ATLAS нет")
+        pointer = Pointer(self._atlas.roads)
+        with self._lock:
+            if run == self._run:
+                self._pointer = pointer
+        return load_game_map(key)
 
     def _source(self) -> Screen | Video:
         """Игра, а для проверок - запись, переданная при запуске."""
@@ -402,7 +428,7 @@ class Window:
                 self._parting = self._sender
             self._sender = None
 
-    def _show(self, run: int, pointer: Pointer, shot: Shot) -> None:
+    def _show(self, run: int, shot: Shot) -> None:
         if run != self._run:
             return
         sender = self._sender
@@ -417,13 +443,13 @@ class Window:
         message: dict = {"screen": _SCREENS[shot.state], "seen": is_seen(self._handle)}
         if shot.place:
             self._found = shot.second
-            x, y = pointer.update(shot.place, shot.second)
+            x, y = self._pointer.update(shot.place, shot.second)
             message["place"] = {
                 "x": round(x, 2), "y": round(y, 2), "heading": shot.place.heading, "second": shot.second,
             }
             self._guide.move(x, y)
             if sender:
-                sender.put(Spot(x, y, shot.place.heading, pointer.on_road, time.monotonic()))
+                sender.put(Spot(x, y, shot.place.heading, self._pointer.on_road, time.monotonic()))
         elif shot.corner is not None and shot.second - self._found < _PATIENCE:
             message["screen"] = "on"
         if sender and message["screen"] == "on":

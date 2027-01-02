@@ -8,9 +8,7 @@
 """
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
-from pathlib import Path
 
 import numpy as np
 
@@ -60,8 +58,7 @@ class Spot:
 class Roads:
     """Дороги карты ATLAS. Каждая - ломаная, хранится отрезками; `edge_of` - чей отрезок."""
 
-    def __init__(self, path: Path) -> None:
-        data = json.loads(path.read_text(encoding="utf-8"))
+    def __init__(self, data: dict) -> None:
         edges = data["edges"]
         self.nodes = np.array(data["nodes"], float)
         lines = [np.array(edge[4], float).reshape(-1, 2) for edge in edges]

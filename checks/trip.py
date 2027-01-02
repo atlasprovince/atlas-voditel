@@ -74,7 +74,8 @@ def _forgotten(guide: Guide, data: dict) -> bool:
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     rng, roads = np.random.default_rng(1), load_roads()
-    ways, guide = Ways(roads), Guide(roads)
+    ways, guide = Ways(roads), Guide()
+    guide.learn(roads)
     forgotten = True
     backs: list[float] = []
     errors, etas, false_off, noticed, returned, rides = [], [], 0, [], 0, 0

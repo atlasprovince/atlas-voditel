@@ -1,23 +1,25 @@
 # ATLAS - Проверки: общее
 """
-Данные проверок лежат в `work/` и в открытый код не входят: карта игры и вырезки мини-карты из
-видеозаписи.
+Данные проверок лежат в `work/` и в открытый код не входят: карта игры, карта ATLAS с
+дорогами и вырезки мини-карты из видеозаписи.
 """
 from __future__ import annotations
 
+import json
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import cv2
 import numpy as np
 
-from driver.files import ROADS, find
 from locator.roads import Roads
 
 WORK = Path(__file__).resolve().parent.parent / "work"
 MAPS = WORK / "maps"
 # Карта игры, летняя: по ней ищется место в любой сезон
 GAME_MAP = MAPS / "game_summer.jpg"
+# Карта ATLAS с дорогами, как её отдаёт сайт
+ATLAS = MAPS / "atlas.json"
 WORKERS = 8
 
 
@@ -29,7 +31,7 @@ def run_parts(job, count: int) -> list:
 
 
 def load_roads() -> Roads:
-    return Roads(find(ROADS))
+    return Roads(json.loads(ATLAS.read_bytes())["roads"])
 
 
 def random_point(roads: Roads, rng: np.random.Generator) -> np.ndarray:

@@ -26,7 +26,7 @@ STEP = 0.25
 class State(Enum):
     """
     Чем кончился разбор снимка. `SEARCHING` - мини-карта видна, но место не определено, `COVERED` - игра
-    свёрнута или закрыта, `CLOSED` - игры нет или запись кончилась, `NO_MAP` - карта игры не скачалась.
+    свёрнута или закрыта, `CLOSED` - игры нет или запись кончилась, `NO_MAP` - карты не скачались.
     """
 
     FOUND = auto()
@@ -81,7 +81,7 @@ class Player(threading.Thread):
                 self._show(Shot(second, state, corner, place, now - second))
                 second = max(second + STEP, now)
         except OSError as error:
-            log.warning("Карта игры не скачалась: %s", error)
+            log.warning("Нет карт: %s", error)
             self._show(Shot(second, State.NO_MAP, None, None, 0.0))
         except Exception:
             self._show(Shot(second, State.FAILED, None, None, 0.0))
